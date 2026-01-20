@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 选中状态背景颜色 -->
+    <item android:drawable="@color/nav_selected_bg" android:state_checked="true" />
+    <!-- 未选中状态背景为透明 -->
+    <item android:drawable="@android:color/transparent" />
+</selector>

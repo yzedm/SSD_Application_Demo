@@ -1,0 +1,16 @@
+<!-- res/layout/activity_media.xml -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/layout_media"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="24dp">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Media Activity 页面"
+        android:textSize="18sp" />
+
+    <!-- 后续添加你要展示的 UI，例如 RecyclerView 或按钮等 -->
+</LinearLayout>

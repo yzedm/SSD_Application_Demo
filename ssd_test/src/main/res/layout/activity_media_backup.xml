@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp"
+        >
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="手机备份"
+            android:textSize="20sp"
+            android:textStyle="bold"
+            android:gravity="center"
+            android:layout_marginBottom="24dp"/>
+        <TextView
+            android:id="@+id/textTotalProgress"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="0%"
+            android:textSize="60dp"
+            android:layout_gravity="center_horizontal"
+            android:textStyle="bold"
+            android:textColor="#2979FF"/>
+        <TextView
+            android:id="@+id/statusText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text=""
+            android:textSize="16sp"
+            android:layout_marginTop="16dp"/>
+        <TextView
+            android:id="@+id/warring1"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="⚠️备份数据到手机或者设备，请勿断开手机"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:textColor="#3F51B5"/>
+        <TextView
+            android:id="@+id/warring2"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="⚠️操作过程中避免将应用切换到后台"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:textColor="#3F51B5"/>
+        <!-- 图片备份 -->
+        <TextView
+            android:id="@+id/textImages"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="图片备份: 等待中"
+            android:textSize="16sp"
+            android:layout_marginTop="16dp"/>
+
+        <ProgressBar
+            android:id="@+id/progressImages"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="100"
+            android:progress="0"
+            android:layout_marginBottom="8dp"/>
+
+        <!-- 视频备份 -->
+        <TextView
+            android:id="@+id/textVideos"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="视频备份: 等待中"
+            android:textSize="16sp"
+            android:layout_marginTop="16dp"/>
+
+        <ProgressBar
+            android:id="@+id/progressVideos"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="100"
+            android:progress="0"
+            android:layout_marginBottom="8dp"/>
+
+        <!-- 音乐备份 -->
+        <TextView
+            android:id="@+id/textMusic"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="音乐备份: 等待中"
+            android:textSize="16sp"
+            android:layout_marginTop="16dp"/>
+
+        <ProgressBar
+            android:id="@+id/progressMusic"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="100"
+            android:progress="0"
+            android:layout_marginBottom="8dp"/>
+
+        <!-- 文档备份 -->
+        <TextView
+            android:id="@+id/textDocs"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="文档备份: 等待中"
+            android:textSize="16sp"
+            android:layout_marginTop="16dp"/>
+
+        <ProgressBar
+            android:id="@+id/progressDocs"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="100"
+            android:progress="0"
+            android:layout_marginBottom="8dp"/>
+        <!--通讯录备份-->
+        <TextView
+            android:id="@+id/textContacts"
+            android:textSize="16sp"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="联系人备份: 等待中"
+            android:layout_marginTop="16dp"/>
+        <ProgressBar
+            android:id="@+id/progressContacts"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="100" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:layout_marginTop="10dp"
+            android:id="@+id/btnStartBackup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="开始备份"
+            android:textSize="16sp"
+            android:background="#F44336"
+            android:textColor="#FFFFFF"
+            android:padding="12dp"/>
+        <!-- 添加退出按钮 -->
+        <Button
+            android:id="@+id/btnExit"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="退出"
+            android:layout_marginTop="10dp"
+            android:textSize="16sp"
+            android:background="#F44336"
+            android:textColor="#FFFFFF"
+            android:padding="12dp"/>
+
+    </LinearLayout>
+</LinearLayout>

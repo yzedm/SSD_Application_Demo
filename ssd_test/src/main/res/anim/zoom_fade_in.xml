@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:fillAfter="true">
+
+    <!-- 淡入效果 -->
+    <alpha
+        android:duration="450"
+        android:fromAlpha="0.0"
+        android:toAlpha="1.0" />
+
+    <!-- X轴3D旋转 -->
+    <scale
+        android:duration="450"
+        android:fromXScale="0.0"
+        android:fromYScale="1.0"
+        android:pivotX="50%"
+        android:pivotY="50%"
+        android:toXScale="1.0"
+        android:toYScale="1.0" />
+
+    <!-- Y轴旋转，创造3D翻转效果 -->
+    <rotate
+        android:duration="450"
+        android:fromDegrees="180"
+        android:toDegrees="0"
+        android:pivotX="50%"
+        android:pivotY="50%" />
+
+    <!-- 弹跳效果 -->
+    <scale
+        android:duration="150"
+        android:fromXScale="1.0"
+        android:fromYScale="1.0"
+        android:pivotX="50%"
+        android:pivotY="50%"
+        android:startOffset="450"
+        android:toXScale="1.1"
+        android:toYScale="1.1" />
+
+    <scale
+        android:duration="150"
+        android:fromXScale="1.0"
+        android:fromYScale="1.0"
+        android:pivotX="50%"
+        android:pivotY="50%"
+        android:startOffset="600"
+        android:toXScale="0.9"
+        android:toYScale="0.9" />
+
+    <scale
+        android:duration="150"
+        android:fromXScale="1.0"
+        android:fromYScale="1.0"
+        android:pivotX="50%"
+        android:pivotY="50%"
+        android:startOffset="750"
+        android:toXScale="1.0"
+        android:toYScale="1.0" />
+</set>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+    <color name="primary_blue">#2196F3</color>
+    <color name="background">#FFFFFFFF</color>
+    <color name="textPrimary">#212121</color>
+    <color name="alert_red">#F44336</color>
+
+    <!--自定义颜色-->
+    <color name="all_back">#545454</color>
+    <color name="SSD_back">#2e303f</color>
+    <!--进度条颜色-->
+    <color name="progress_in">#00E676</color>
+    <color name="ssd_status_on">#00E676</color>
+    <color name="ssd_status_off">#FF0000</color>
+    <color name="ssd_led_normal">#FFFFFFFF</color>
+    <!--底部导航栏选中的背景变化-->
+    <color name="nav_selected_bg">#2196F3</color> <!-- 你喜欢的背景颜色 -->
+</resources>

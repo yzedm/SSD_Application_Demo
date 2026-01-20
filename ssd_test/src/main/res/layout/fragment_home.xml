@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:background="#FFFFFF">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical">
+            <!-- 顶部应用栏 -->
+            <com.google.android.material.appbar.MaterialToolbar
+                android:id="@+id/toolbar_home"
+                android:layout_width="match_parent"
+                android:layout_height="?attr/actionBarSize"
+                android:background="@color/all_back"
+                app:title="主界面"
+                app:titleTextColor="@android:color/white"
+                app:layout_constraintTop_toTopOf="parent"/>
+            <GridLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:rowCount="5"
+                android:columnCount="2"
+                android:orientation="horizontal"
+                android:padding="10dp"
+                android:background="@color/all_back">
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btn_images"
+                    android:layout_width="100dp"
+                    android:layout_height="100dp"
+                    android:layout_row="0"
+                    android:layout_column="0"
+                    android:layout_columnWeight="1"
+                    android:layout_margin="3dp"
+                    android:background="@drawable/button_selector"
+                    android:text="图片"
+                    android:textColor="#FFFFFF" />
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btn_videos"
+                    android:layout_width="100dp"
+                    android:layout_height="100dp"
+                    android:layout_row="0"
+                    android:layout_column="1"
+                    android:layout_columnWeight="1"
+                    android:layout_margin="3dp"
+                    android:background="@drawable/button_selector"
+                    android:text="视频"
+                    android:textColor="#FFFFFF" />
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btn_music"
+                    android:layout_width="100dp"
+                    android:layout_height="100dp"
+                    android:layout_row="1"
+                    android:layout_column="0"
+                    android:layout_columnWeight="1"
+                    android:layout_margin="3dp"
+                    android:background="@drawable/button_selector"
+                    android:text="音乐"
+                    android:textColor="#FFFFFF" />
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btn_docs"
+                    android:layout_width="100dp"
+                    android:layout_height="100dp"
+                    android:layout_row="1"
+                    android:layout_column="1"
+                    android:layout_columnWeight="1"
+                    android:layout_margin="3dp"
+                    android:background="@drawable/button_selector"
+                    android:text="文档"
+                    android:textColor="#FFFFFF" />
+
+
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btn_select_ssd"
+                    android:layout_width="100dp"
+                    android:layout_height="80dp"
+                    android:layout_row="2"
+                    android:layout_column="0"
+                    android:layout_columnWeight="1"
+                    android:layout_margin="10dp"
+                    android:background="@drawable/button_selector"
+                    android:onClick="BackupButtonClick"
+                    android:text="手机备份"
+                    android:layout_columnSpan="2"
+                    android:textColor="#FFFFFF" />
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/SM4Test"
+                    android:layout_width="100dp"
+                    android:layout_height="80dp"
+                    android:layout_row="3"
+                    android:layout_column="0"
+                    android:layout_columnWeight="1"
+                    android:layout_margin="10dp"
+                    android:background="@drawable/button_selector"
+                    android:text="文件加解密"
+                    android:layout_columnSpan="2"
+                    android:textColor="#FFFFFF" />
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/ContactsBackup"
+                    android:layout_width="100dp"
+                    android:layout_height="80dp"
+                    android:layout_row="4"
+                    android:layout_column="0"
+                    android:layout_columnWeight="1"
+                    android:layout_margin="10dp"
+                    android:background="@drawable/button_selector"
+                    android:text="通讯录备份"
+                    android:layout_columnSpan="1"
+                    android:textColor="#FFFFFF" />
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/ContactsRecovery"
+                    android:layout_width="100dp"
+                    android:layout_height="80dp"
+                    android:layout_row="4"
+                    android:layout_column="1"
+                    android:layout_columnWeight="1"
+                    android:layout_margin="10dp"
+                    android:background="@drawable/button_selector"
+                    android:text="通讯录恢复"
+                    android:layout_columnSpan="1"
+                    android:textColor="#FFFFFF" />
+            </GridLayout>
+
+
+        </LinearLayout>
+
+</androidx.constraintlayout.widget.ConstraintLayout>
