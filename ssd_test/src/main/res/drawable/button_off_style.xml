@@ -1,10 +1,10 @@
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- 填充色 -->
-    <solid android:color="#ee8544"/>
+    <solid android:color="#2979FF"/>
     <!-- 边框 -->
     <stroke
         android:width="5dp"
-        android:color="#FF6200EE" />
+        android:color="#990000" />
     <!-- 圆角半径 -->
     <corners android:radius="9dp" />
 </shape>

@@ -8,7 +8,7 @@
     <color name="alert_red">#F44336</color>
 
     <!--自定义颜色-->
-    <color name="all_back">#545454</color>
+    <color name="all_back">#FFFFFF</color>
     <color name="SSD_back">#2e303f</color>
     <!--进度条颜色-->
     <color name="progress_in">#00E676</color>

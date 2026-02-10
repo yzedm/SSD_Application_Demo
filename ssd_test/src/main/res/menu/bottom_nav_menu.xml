@@ -8,10 +8,10 @@
     <item
         android:id="@+id/nav_ssd"
         android:icon="@drawable/main_ssd_btn"
-        android:title="SSD"
+        android:title="硬盘"
         android:checked="true" />
     <item
-        android:id="@+id/nav_phone"
-        android:icon="@drawable/main_phone_btn"
-        android:title="我的手机"/>
+        android:id="@+id/nav_setting"
+        android:icon="@drawable/main_settings_btn"
+        android:title="设置"/>
 </menu>

@@ -3,9 +3,11 @@ import static com.example.ssd_test.MediaBackupActivity.PREFS_NAME;
 import static com.example.ssd_test.MediaBackupActivity.SSD_URI_KEY;
 
 import android.Manifest;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.util.Log;
@@ -30,10 +32,14 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
+import android.provider.Settings;
 public class FileManagerActivity extends AppCompatActivity {
 
-    private static final int PERMISSION_REQUEST_CODE = 1;
+
     private RecyclerView recyclerView;
     private TextView tvCurrentPath;
     private String fileType;
@@ -48,6 +54,13 @@ public class FileManagerActivity extends AppCompatActivity {
     private static final String AUDIO_URI_KEY = "Musics";
     private static final String DOCUMENT_URI_KEY = "Documents";
 
+    /**/
+    private static final int PERMISSION_REQUEST_CODE = 1001;
+    /*后台加载文件列表*/
+    //用于后台加载目录，避免 UI 线程卡死（ANR）
+    private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
+    //用于防止快速切目录导致“旧任务回写 UI”
+    private final AtomicInteger browseSeq = new AtomicInteger(0);
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -97,11 +110,47 @@ public class FileManagerActivity extends AppCompatActivity {
         recyclerView.setAdapter(adapter);
         /*文件管理*/
         // 请求存储权限
-        if (checkPermission()) {
-            initialBrowse();
-        } else {
-            requestPermission();
+//        if (checkPermission()) {
+//            initialBrowse();
+//        } else {
+//            requestPermission();
+//        }
+        ensureSsdUriPermissionAndBrowse();
+    }
+    private void ensureSsdUriPermissionAndBrowse() {
+        String savedUri = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString(SSD_URI_KEY, null);
+        if (savedUri == null) {
+            ToastUtils.show(this, "请先在备份页面选择SSD路径（SAF授权）");
+            finish();
+            return;
         }
+
+        Uri treeUri = Uri.parse(savedUri);
+
+        if (!hasPersistedReadPermission(treeUri)) {
+            // 说明你没有“持久化授权”，下次进来必然可能读不了
+            new AlertDialog.Builder(this)
+                    .setTitle("需要访问SSD权限")
+                    .setMessage("未检测到已保存的SSD访问授权，请重新选择备份路径。")
+                    .setPositiveButton("去选择", (d, w) -> {
+                        // ✅ 这里建议跳转到你选择路径的页面，比如 MediaBackupActivity
+                        startActivity(new Intent(this, MediaBackupActivity.class));
+                        finish();
+                    })
+                    .setNegativeButton("取消", (d, w) -> finish())
+                    .show();
+            return;
+        }
+
+        // ✅ 有持久化授权，直接浏览
+        initialBrowse();
+    }
+
+    private boolean hasPersistedReadPermission(Uri treeUri) {
+        for (android.content.UriPermission p : getContentResolver().getPersistedUriPermissions()) {
+            if (p.getUri().equals(treeUri) && p.isReadPermission()) return true;
+        }
+        return false;
     }
 
     private void initialBrowse() {
@@ -175,7 +224,7 @@ public class FileManagerActivity extends AppCompatActivity {
         }
     }
 
-    private void browseTo(DocumentFile directory) {
+    /*private void browseTo(DocumentFile directory) {
         if (directory != null && directory.exists() && directory.isDirectory()) {
 
             currentDirectory = directory;
@@ -221,7 +270,60 @@ public class FileManagerActivity extends AppCompatActivity {
 
             adapter.notifyDataSetChanged();
         }
+    }*/
+
+    private void browseTo(DocumentFile directory) {
+        if (directory == null || !directory.exists() || !directory.isDirectory()) return;
+
+        currentDirectory = directory;
+
+        // 先更新路径（如果这个也卡，就也丢到后台算）
+        String friendlyPath = buildFriendlyPath(directory);
+        if (directory.getParentFile() == null) {
+            tvCurrentPath.setText("加密固态盘根路径");
+            if (getSupportActionBar() != null) getSupportActionBar().setDisplayHomeAsUpEnabled(true);
+        } else {
+            tvCurrentPath.setText(friendlyPath);
+        }
+
+        final int token = browseSeq.incrementAndGet();
+
+        // 可选：显示 loading（比如 ProgressBar）
+        // showLoading(true);
+
+        ioExecutor.execute(() -> {
+            List<FileItem> newList = new ArrayList<>();
+
+            DocumentFile parent = directory.getParentFile();
+            if (parent != null) {
+                newList.add(new FileItem(parent, true, directory.getName()));
+            }
+
+            DocumentFile[] files = directory.listFiles(); // ✅ 后台线程执行
+            Arrays.sort(files, (f1, f2) -> {
+                if (f1.isDirectory() && !f2.isDirectory()) return -1;
+                if (!f1.isDirectory() && f2.isDirectory()) return 1;
+                String n1 = f1.getName() == null ? "" : f1.getName();
+                String n2 = f2.getName() == null ? "" : f2.getName();
+                return n1.compareToIgnoreCase(n2);
+            });
+
+            for (DocumentFile f : files) {
+                newList.add(new FileItem(f, false));
+            }
+
+            runOnUiThread(() -> {
+                // 防止快速切目录导致“旧任务回写 UI”
+                if (token != browseSeq.get() || isFinishing() || isDestroyed()) return;
+
+                fileList.clear();
+                fileList.addAll(newList);
+                adapter.notifyDataSetChanged();
+
+            });
+        });
     }
+
     /**
      * 构建友好的路径显示
      */
@@ -286,7 +388,11 @@ public class FileManagerActivity extends AppCompatActivity {
 
     @Override
     public void onBackPressed() {
-        // 如果不是根目录，返回上一级目录
+        if (currentDirectory == null) {
+            super.onBackPressed();
+            return;
+        }
+
         DocumentFile parent = currentDirectory.getParentFile();
         if (parent != null) {
             browseTo(parent);
@@ -294,6 +400,7 @@ public class FileManagerActivity extends AppCompatActivity {
         }
         super.onBackPressed();
     }
+
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
         if (item.getItemId() == android.R.id.home) {
@@ -310,17 +417,50 @@ public class FileManagerActivity extends AppCompatActivity {
     private void requestPermission() {
         ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.READ_EXTERNAL_STORAGE}, PERMISSION_REQUEST_CODE);
     }
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        ioExecutor.shutdownNow();
+    }
 
     @Override
     public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+
         if (requestCode == PERMISSION_REQUEST_CODE) {
-            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+
+            if (granted) {
                 initialBrowse();
             } else {
-                Toast.makeText(this, "需要存储权限才能浏览文件", Toast.LENGTH_LONG).show();
-                finish();
+                // ✅ 是否还能再次弹窗询问
+                boolean canAskAgain = ActivityCompat.shouldShowRequestPermissionRationale(
+                        this, Manifest.permission.READ_EXTERNAL_STORAGE
+                );
+
+                if (canAskAgain) {
+                    Toast.makeText(this, "未授予权限，点击重试可再次申请", Toast.LENGTH_LONG).show();
+
+                } else {
+                    // ✅ 用户勾选了“不再询问” 或系统判定永久拒绝
+                    AlertDialog alertDialog = new AlertDialog.Builder(this)
+                            .setTitle("需要存储权限")
+                            .setMessage("你已选择“不再询问”，请到系统设置中手动开启权限。")
+                            .setPositiveButton("去设置", (d, w) -> {
+                                Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                                i.setData(Uri.parse("package:" + getPackageName()));
+                                startActivity(i);
+                            })
+                            .setNegativeButton("取消", null)
+                            .create();
+                    alertDialog.setOnShowListener(d -> {
+                        alertDialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(0xFF000000); // 黑色
+                        alertDialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(0xFF000000);
+                    });
+                    alertDialog.show();
+                }
             }
         }
     }
+
 }

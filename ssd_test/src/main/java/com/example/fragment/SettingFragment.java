@@ -9,7 +9,7 @@ import androidx.fragment.app.Fragment;
 
 import com.example.ssd_test.R;
 
-public class PhoneFragment extends Fragment {
+public class SettingFragment extends Fragment {
     @Override
     public View onCreateView(LayoutInflater inflater, ViewGroup container,
                              Bundle savedInstanceState) {

@@ -1,0 +1,6 @@
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 关闭状态 -->
+    <item android:state_enabled="false" android:drawable="@drawable/button_off_style"/>
+    <!-- 打开状态 -->
+    <item android:state_enabled="true" android:drawable="@drawable/button_on_style" />
+</selector>

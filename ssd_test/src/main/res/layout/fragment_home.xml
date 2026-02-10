@@ -7,126 +7,398 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:background="#FFFFFF">
 
-        <LinearLayout
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+    <!-- 使用 GridLayout 定义表格 columnCount:列数  rowCount行数
+    -->
+        <com.google.android.material.appbar.MaterialToolbar
+            android:id="@+id/toolbar_ssd"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:orientation="vertical">
-            <!-- 顶部应用栏 -->
-            <com.google.android.material.appbar.MaterialToolbar
-                android:id="@+id/toolbar_home"
-                android:layout_width="match_parent"
-                android:layout_height="?attr/actionBarSize"
+            android:layout_height="?attr/actionBarSize"
+            android:background="@color/all_back"
+            android:textStyle="bold"
+            app:titleCentered="true"
+            app:layout_constraintTop_toTopOf="parent"
+            app:title="固态盘"
+            app:titleTextColor="@android:color/black">
+
+
+        </com.google.android.material.appbar.MaterialToolbar>
+        <!--进度条-->
+        <FrameLayout
+            android:id="@+id/ProgressBar_frag"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@color/all_back">
+            <TextView
+                android:id="@+id/progressText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:text="0%"
+                android:textColor="#e0e0e0"
+                android:textSize="13sp"/>
+            <com.google.android.material.progressindicator.LinearProgressIndicator
+                android:id="@+id/ProgressBar"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_vertical"
+                app:trackThickness="1dp"
+                app:indicatorColor="#00E676"
+                app:trackCornerRadius="40dp" />
+
+        </FrameLayout>
+
+        <!--硬盘动画区-->
+        <FrameLayout
+            android:id="@+id/ssd_icon_frag"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@color/all_back"
+            android:clipChildren="false">
+
+            <ImageView
+                android:id="@+id/ssd_plug"
+                android:layout_width="70dp"
+                android:layout_height="60dp"
+                android:layout_gravity="left|center_vertical"
+                android:layout_marginLeft="15dp"
+                android:adjustViewBounds="true"
                 android:background="@color/all_back"
-                app:title="主界面"
-                app:titleTextColor="@android:color/white"
-                app:layout_constraintTop_toTopOf="parent"/>
-            <GridLayout
+                android:src="@mipmap/ssd_plug" />
+
+            <ImageView
+            android:id="@+id/ssd"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:adjustViewBounds="true"
+            android:background="@color/all_back"
+            android:layout_gravity="right|center_vertical"
+            android:layout_marginLeft="85dp"
+            android:layout_marginRight="20dp"
+            android:src="@mipmap/ssd_normal_icon"/>
+
+            <ImageView
+                android:id="@+id/ssd_led"
+                android:layout_width="15dp"
+                android:layout_height="6dp"
+                android:adjustViewBounds="true"
+                android:background="@color/ssd_led_normal"
+                android:layout_gravity="center_vertical"
+                android:layout_marginLeft="135dp"
+                />
+            <!--放在FrameLayout最后 保证在最上层-->
+            <LinearLayout
+                android:id="@+id/status_group"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:layout_gravity="start|bottom"
+                android:layout_marginLeft="15dp">
+                <TextView
+                    android:id="@+id/ssd_status_String"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="6dp"
+                    android:text="未连接"
+                    android:textSize="14sp"
+                    android:textColor="@color/alert_red">
+                </TextView>
+                <ImageView
+                    android:id="@+id/status_Anim"
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:src="@mipmap/status_off">
+                </ImageView>
+            </LinearLayout>
+        </FrameLayout>
+
+     <androidx.core.widget.NestedScrollView
+        android:id="@+id/scroll_cards"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:fillViewport="true"
+        android:scrollbars="vertical"
+         android:paddingBottom="120dp"
+         android:clipToPadding="false">
+
+    <!-- NestedScrollView 只能有一个直接子 View -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="12dp">
+        <!-- 功能区 1：媒体 -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/cardZoneMedia"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            app:cardCornerRadius="14dp"
+            app:cardElevation="2dp"
+            app:cardUseCompatPadding="true"
+            app:strokeWidth="1dp"
+            app:strokeColor="#E6E6E6"
+            app:cardBackgroundColor="#FFFFFF">
+
+            <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:rowCount="5"
-                android:columnCount="2"
-                android:orientation="horizontal"
-                android:padding="10dp"
-                android:background="@color/all_back">
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/btn_images"
-                    android:layout_width="100dp"
-                    android:layout_height="100dp"
-                    android:layout_row="0"
-                    android:layout_column="0"
-                    android:layout_columnWeight="1"
-                    android:layout_margin="3dp"
-                    android:background="@drawable/button_selector"
-                    android:text="图片"
-                    android:textColor="#FFFFFF" />
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/btn_videos"
-                    android:layout_width="100dp"
-                    android:layout_height="100dp"
-                    android:layout_row="0"
-                    android:layout_column="1"
-                    android:layout_columnWeight="1"
-                    android:layout_margin="3dp"
-                    android:background="@drawable/button_selector"
-                    android:text="视频"
-                    android:textColor="#FFFFFF" />
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/btn_music"
-                    android:layout_width="100dp"
-                    android:layout_height="100dp"
-                    android:layout_row="1"
-                    android:layout_column="0"
-                    android:layout_columnWeight="1"
-                    android:layout_margin="3dp"
-                    android:background="@drawable/button_selector"
-                    android:text="音乐"
-                    android:textColor="#FFFFFF" />
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/btn_docs"
-                    android:layout_width="100dp"
-                    android:layout_height="100dp"
-                    android:layout_row="1"
-                    android:layout_column="1"
-                    android:layout_columnWeight="1"
-                    android:layout_margin="3dp"
-                    android:background="@drawable/button_selector"
-                    android:text="文档"
-                    android:textColor="#FFFFFF" />
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="12dp">
 
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="功能区 1 · 媒体浏览"
+                    android:textStyle="bold"
+                    android:textSize="14sp"
+                    android:textColor="#333333"
+                    android:layout_marginBottom="10dp"/>
 
+                <GridLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:rowCount="2"
+                    android:columnCount="2">
 
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/btn_select_ssd"
-                    android:layout_width="100dp"
-                    android:layout_height="80dp"
-                    android:layout_row="2"
-                    android:layout_column="0"
-                    android:layout_columnWeight="1"
-                    android:layout_margin="10dp"
-                    android:background="@drawable/button_selector"
-                    android:onClick="BackupButtonClick"
-                    android:text="手机备份"
-                    android:layout_columnSpan="2"
-                    android:textColor="#FFFFFF" />
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/SM4Test"
-                    android:layout_width="100dp"
-                    android:layout_height="80dp"
-                    android:layout_row="3"
-                    android:layout_column="0"
-                    android:layout_columnWeight="1"
-                    android:layout_margin="10dp"
-                    android:background="@drawable/button_selector"
-                    android:text="文件加解密"
-                    android:layout_columnSpan="2"
-                    android:textColor="#FFFFFF" />
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/ContactsBackup"
-                    android:layout_width="100dp"
-                    android:layout_height="80dp"
-                    android:layout_row="4"
-                    android:layout_column="0"
-                    android:layout_columnWeight="1"
-                    android:layout_margin="10dp"
-                    android:background="@drawable/button_selector"
-                    android:text="通讯录备份"
-                    android:layout_columnSpan="1"
-                    android:textColor="#FFFFFF" />
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/ContactsRecovery"
-                    android:layout_width="100dp"
-                    android:layout_height="80dp"
-                    android:layout_row="4"
-                    android:layout_column="1"
-                    android:layout_columnWeight="1"
-                    android:layout_margin="10dp"
-                    android:background="@drawable/button_selector"
-                    android:text="通讯录恢复"
-                    android:layout_columnSpan="1"
-                    android:textColor="#FFFFFF" />
-            </GridLayout>
+                    <!-- 图片 -->
+                    <com.google.android.material.card.MaterialCardView
+                        android:layout_width="0dp"
+                        android:layout_height="110dp"
+                        android:layout_margin="6dp"
+                        android:layout_columnWeight="1"
+                        app:cardCornerRadius="14dp"
+                        app:cardElevation="1dp"
+                        app:strokeWidth="1dp"
+                        app:strokeColor="#E6E6E6"
+                        app:cardBackgroundColor="#FFFFFF">
 
+                        <androidx.appcompat.widget.AppCompatButton
+                            android:id="@+id/btn_images"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:background="@drawable/button_on_off_style_selector"
+                            android:drawableTop="@drawable/btn_icon_home_image"
+                            android:paddingTop="20dp"
+                            android:drawablePadding="0dp"
+                            android:text="图片"
+                            android:textColor="#000000"
+                            android:textAllCaps="false"/>
+                    </com.google.android.material.card.MaterialCardView>
 
-        </LinearLayout>
+                    <!-- 视频 -->
+                    <com.google.android.material.card.MaterialCardView
+                        android:layout_width="0dp"
+                        android:layout_height="110dp"
+                        android:layout_margin="6dp"
+                        android:layout_columnWeight="1"
+                        app:cardCornerRadius="14dp"
+                        app:cardElevation="1dp"
+                        app:strokeWidth="1dp"
+                        app:strokeColor="#E6E6E6"
+                        app:cardBackgroundColor="#FFFFFF">
 
+                        <androidx.appcompat.widget.AppCompatButton
+                            android:id="@+id/btn_videos"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:background="@drawable/button_on_off_style_selector"
+                            android:drawableTop="@drawable/btn_icon_home_video"
+                            android:paddingTop="20dp"
+                            android:drawablePadding="0dp"
+                            android:text="视频"
+                            android:textColor="#000000"
+                            android:textAllCaps="false"/>
+                    </com.google.android.material.card.MaterialCardView>
+
+                    <!-- 音乐 -->
+                    <com.google.android.material.card.MaterialCardView
+                        android:layout_width="0dp"
+                        android:layout_height="110dp"
+                        android:layout_margin="6dp"
+                        android:layout_columnWeight="1"
+                        app:cardCornerRadius="14dp"
+                        app:cardElevation="1dp"
+                        app:strokeWidth="1dp"
+                        app:strokeColor="#E6E6E6"
+                        app:cardBackgroundColor="#FFFFFF">
+
+                        <androidx.appcompat.widget.AppCompatButton
+                            android:id="@+id/btn_music"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:background="@drawable/button_on_off_style_selector"
+                            android:drawableTop="@drawable/btn_icon_home_music"
+                            android:paddingTop="20dp"
+                            android:drawablePadding="0dp"
+                            android:text="音乐"
+                            android:textColor="#000000"
+                            android:textAllCaps="false"/>
+                    </com.google.android.material.card.MaterialCardView>
+
+                    <!-- 文档 -->
+                    <com.google.android.material.card.MaterialCardView
+                        android:layout_width="0dp"
+                        android:layout_height="110dp"
+                        android:layout_margin="6dp"
+                        android:layout_columnWeight="1"
+                        app:cardCornerRadius="14dp"
+                        app:cardElevation="1dp"
+                        app:strokeWidth="1dp"
+                        app:strokeColor="#E6E6E6"
+                        app:cardBackgroundColor="#FFFFFF">
+
+                        <androidx.appcompat.widget.AppCompatButton
+                            android:id="@+id/btn_docs"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:background="@drawable/button_on_off_style_selector"
+                            android:drawableTop="@drawable/btn_icon_home_docs"
+                            android:paddingTop="20dp"
+                            android:drawablePadding="0dp"
+                            android:text="文档"
+                            android:textColor="#000000"
+                            android:textAllCaps="false"/>
+                    </com.google.android.material.card.MaterialCardView>
+
+                </GridLayout>
+
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+        <!-- 功能区 2：手机工具 -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/cardZonePhone"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:cardCornerRadius="14dp"
+            app:cardElevation="2dp"
+            app:cardUseCompatPadding="true"
+            app:strokeWidth="1dp"
+            app:strokeColor="#E6E6E6"
+            app:cardBackgroundColor="#FFFFFF">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="12dp">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="功能区 2 · 手机工具"
+                    android:textStyle="bold"
+                    android:textSize="14sp"
+                    android:textColor="#333333"
+                    android:layout_marginBottom="10dp"/>
+
+                <GridLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:rowCount="2"
+                    android:columnCount="2">
+
+                    <!-- 手机备份 -->
+                    <com.google.android.material.card.MaterialCardView
+                        android:layout_width="0dp"
+                        android:layout_height="110dp"
+                        android:layout_margin="6dp"
+                        android:layout_columnWeight="1"
+                        app:cardCornerRadius="14dp"
+                        app:cardElevation="1dp"
+                        app:strokeWidth="1dp"
+                        app:strokeColor="#E6E6E6"
+                        app:cardBackgroundColor="#FFFFFF">
+
+                        <androidx.appcompat.widget.AppCompatButton
+
+                            android:id="@+id/phone_backup"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:background="@drawable/button_on_off_style_selector"
+                            android:drawableTop="@drawable/btn_icon_home_backup"
+                            android:paddingTop="20dp"
+                            android:drawablePadding="0dp"
+                            android:text="手机备份"
+                            android:textColor="#000000"
+                            android:textAllCaps="false"
+                            android:onClick="BackupButtonClick"/>
+                    </com.google.android.material.card.MaterialCardView>
+
+                    <!-- 手机恢复 -->
+                    <com.google.android.material.card.MaterialCardView
+                        android:layout_width="0dp"
+                        android:layout_height="110dp"
+                        android:layout_margin="6dp"
+                        android:layout_columnWeight="1"
+                        app:cardCornerRadius="14dp"
+                        app:cardElevation="1dp"
+                        app:strokeWidth="1dp"
+                        app:strokeColor="#E6E6E6"
+                        app:cardBackgroundColor="#FFFFFF">
+
+                        <androidx.appcompat.widget.AppCompatButton
+                            android:id="@+id/phone_recover"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:background="@drawable/button_on_off_style_selector"
+                            android:drawableTop="@drawable/btn_icon_home_restore"
+                            android:paddingTop="20dp"
+                            android:drawablePadding="0dp"
+                            android:text="手机恢复"
+                            android:textColor="#000000"
+                            android:textAllCaps="false"
+                            android:onClick="RestoreButtonClick"/>
+                    </com.google.android.material.card.MaterialCardView>
+
+                </GridLayout>
+
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+    </LinearLayout>
+     </androidx.core.widget.NestedScrollView>
+
+    </LinearLayout>
+    <!--底部导航栏-->
+    <GridLayout
+        android:id="@+id/nav"
+        android:layout_width="match_parent"
+        android:layout_height="100dp"
+        android:columnCount="1"
+        android:rowCount="1"
+        android:orientation="vertical"
+        android:background="@color/all_back"
+        app:layout_constraintBottom_toBottomOf="parent">
+
+        <!-- 底部按钮-->
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/connectButton"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:layout_rowWeight="1"
+            android:layout_columnWeight="1"
+            android:layout_margin="20dp"
+            android:background="@drawable/button_on_off_style_selector"
+            android:layout_alignParentBottom="true"
+            android:onClick="onConnectButtonClick"
+            android:text="手动连接"
+            android:textColor="#000000"/>
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/disconnectButton"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:layout_rowWeight="1"
+            android:layout_columnWeight="1"
+            android:layout_margin="20dp"
+            android:background="@drawable/button_on_off_style_selector"
+            android:layout_alignParentBottom="true"
+            android:onClick="onDisconnectButtonClick"
+            android:text="手动断开"
+            android:textColor="#000000"/>
+        </GridLayout>
 </androidx.constraintlayout.widget.ConstraintLayout>

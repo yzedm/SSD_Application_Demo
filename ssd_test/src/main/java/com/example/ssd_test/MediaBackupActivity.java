@@ -1,15 +1,22 @@
 package com.example.ssd_test;
+
+import android.Manifest;
 import android.annotation.SuppressLint;
-import static androidx.core.content.ContentProviderCompat.requireContext;
-import android.provider.ContactsContract;
 import android.app.Activity;
-import android.content.Context;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ContentResolver;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.provider.ContactsContract;
 import android.provider.MediaStore;
+import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.View;
@@ -18,8 +25,6 @@ import android.widget.Button;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
-import android.content.Intent;
-import android.app.AlertDialog;
 
 import androidx.annotation.Nullable;
 import androidx.documentfile.provider.DocumentFile;
@@ -28,80 +33,98 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
-public class MediaBackupActivity   extends Activity {
+/**
+ * 备份：
+ * - 一键全部备份（沿用你现在的 MediaStore + File 路径方案）
+ * - 选择文件备份（通过 SAF 选择单/多文件，仅备份已选择的文件）
+ */
+public class MediaBackupActivity extends Activity {
     private static final String TAG = "SimpleBackup";
+
     private static final int REQUEST_SSD_DIR = 1001;
+    private static final int REQ_CONTACTS = 2001;
+
+    // SAF 选择文件 requestCode
+    private static final int REQ_PICK_IMAGES = 3001;
+    private static final int REQ_PICK_VIDEOS = 3002;
+    private static final int REQ_PICK_MUSIC  = 3003;
+    private static final int REQ_PICK_DOCS   = 3004;
+
     static final String DEFAULT_BACKUP_FOLDER = "备份";
 
-    // UI组件
-    private Button btnStartBackup;
-    private ProgressBar progressImages, progressVideos, progressMusic, progressDocs,progressContacts;
-    private TextView textImages, textVideos, textMusic, textDocs,textContacts;
-    private TextView statusText;
-    private Button btnExit; // 添加退出按钮
-    // 备份目标目录
-    private DocumentFile backupRoot;
-    private DocumentFile imageDir, videoDir, audioDir, docDir,contactsDir;
-
-    // 计数器
-    private AtomicInteger completedTasks = new AtomicInteger(0);
-    private AtomicInteger skippedFiles = new AtomicInteger(0);
-    private AtomicInteger newFiles = new AtomicInteger(0);
-
-    // 保存上次选择的SSD根目录URI
+    // prefs
     public static final String PREFS_NAME = "BackupPrefs";
     public static final String SSD_URI_KEY = "ssd_uri";
-    /*总进度条*/
-    private TextView textTotalProgress; // 总进度文本
-    private Object totalProgressLock = new Object(); // 用于同步进度更新
-    private AtomicInteger totalProgressPercent = new AtomicInteger(0); // 总进度百分比
+    private static final String PREFS_SELECT = "backup_selected_files";
+    private static final String KEY_SEL_IMAGES = "sel_images";
+    private static final String KEY_SEL_VIDEOS = "sel_videos";
+    private static final String KEY_SEL_MUSIC  = "sel_music";
+    private static final String KEY_SEL_DOCS   = "sel_docs";
+
+    private enum PickType { IMAGES, VIDEOS, MUSIC, DOCS }
+    private PickType currentPickType;
+
+    // UI
+    private Button btnStartBackupAll;
+    private Button btnStartSelected;
+    private Button btnExit;
+
+    private ProgressBar progressImages, progressVideos, progressMusic, progressDocs, progressContacts;
+    private TextView textImages, textVideos, textMusic, textDocs, textContacts;
+    private TextView statusText;
+    private TextView textTotalProgress;
+
+    // pick buttons
+    private Button btnPickImages, btnPickVideos, btnPickMusic, btnPickDocs;
+
+    // 备份目标目录
+    private DocumentFile backupRoot;
+    private DocumentFile imageDir, videoDir, audioDir, docDir, contactsDir;
+
+    // 计数器
+    private final AtomicInteger completedTasks = new AtomicInteger(0);
+    private final AtomicInteger newFiles = new AtomicInteger(0);
+
+    // 总进度
+    private final Object totalProgressLock = new Object();
+    private final AtomicInteger totalProgressPercent = new AtomicInteger(0);
+
+    // 当前运行模式
+    private boolean selectedMode = false;
+
+    // 权限通过后要继续执行的动作
+    private Runnable pendingAfterPermission;
+
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_media_backup);
 
-        // 初始化UI组件
         initViews();
+        bindActions();
 
-        // 设置退出按钮事件
-        btnExit.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                // 如果备份正在进行，弹出确认对话框
-                if (completedTasks.get() < 4) {
-                    confirmExit();
-                } else {
-                    // 如果所有备份已完成，直接退出
-                    finish();
-                }
-            }
-        });
-        // 设置备份按钮点击事件
-        btnStartBackup.setOnClickListener(v -> checkPermissionAndProceed());
+        // 启动时刷新一次“已选择数量”
+        updateSelectedCountUI();
     }
-    // 确认退出对话框
-    private void confirmExit() {
-        new AlertDialog.Builder(this)
-                .setTitle("确认退出")
-                .setMessage("确定要退出吗？")
-                .setPositiveButton("确定", (dialog, which) -> finish())
-                .setNegativeButton("取消", null)
-                .show();
-    }
+
     private void initViews() {
-        btnStartBackup = findViewById(R.id.btnStartBackup);
+        btnStartBackupAll = findViewById(R.id.btnStartBackup);
+        btnStartSelected  = findViewById(R.id.btnStartSelected);
+        btnExit = findViewById(R.id.btnExit);
+
         progressImages = findViewById(R.id.progressImages);
         progressVideos = findViewById(R.id.progressVideos);
         progressMusic = findViewById(R.id.progressMusic);
         progressDocs = findViewById(R.id.progressDocs);
         progressContacts = findViewById(R.id.progressContacts);
-
 
         textImages = findViewById(R.id.textImages);
         textVideos = findViewById(R.id.textVideos);
@@ -109,156 +132,388 @@ public class MediaBackupActivity   extends Activity {
         textDocs = findViewById(R.id.textDocs);
         textContacts = findViewById(R.id.textContacts);
 
-
-        textContacts.setText("联系人备份: 等待中");
-        /*说明*/
         statusText = findViewById(R.id.statusText);
-        //退出按钮
-        btnExit = findViewById(R.id.btnExit);
-        // 初始化状态文本
+        textTotalProgress = findViewById(R.id.textTotalProgress);
+
+        btnPickImages = findViewById(R.id.btnPickImages);
+        btnPickVideos = findViewById(R.id.btnPickVideos);
+        btnPickMusic  = findViewById(R.id.btnPickMusic);
+        btnPickDocs   = findViewById(R.id.btnPickDocs);
+
+        // 初始化状态
         textImages.setText("图片备份: 等待中");
         textVideos.setText("视频备份: 等待中");
         textMusic.setText("音乐备份: 等待中");
         textDocs.setText("文档备份: 等待中");
-        /*总进度*/
-        textTotalProgress = findViewById(R.id.textTotalProgress);
+        textContacts.setText("联系人备份: 等待中");
 
-        // 初始化进度条
-        progressContacts.setProgress(0);
         progressImages.setProgress(0);
         progressVideos.setProgress(0);
         progressMusic.setProgress(0);
         progressDocs.setProgress(0);
+        progressContacts.setProgress(0);
+
+        textTotalProgress.setText("0%");
     }
 
-    private void checkPermissionAndProceed() {
-        // 检查存储权限
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            if (!Environment.isExternalStorageManager()) {
-                new AlertDialog.Builder(this)
-                        .setTitle("需要权限")
-                        .setMessage("备份需要访问所有文件权限，请在下一步授予")
-                        .setPositiveButton("授权", (dialog, which) -> {
-                            Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION );
-                            intent.setData(Uri.parse("package:" +getPackageName()));
-                            startActivity(intent);
-                        })
-                        .setNegativeButton("取消", (dialog, which) -> {})
-                        .show();
+    private void bindActions() {
+        btnExit.setOnClickListener(v -> {
+            // 备份中退出二次确认
+            if (completedTasks.get() < 5 && ("备份进行中...".contentEquals(statusText.getText()))) {
+                confirmExit();
+            } else {
+                finish();
+            }
+        });
+
+        // 选择文件按钮
+        btnPickImages.setOnClickListener(v -> openPicker(PickType.IMAGES));
+        btnPickVideos.setOnClickListener(v -> openPicker(PickType.VIDEOS));
+        btnPickMusic.setOnClickListener(v -> openPicker(PickType.MUSIC));
+        btnPickDocs.setOnClickListener(v -> openPicker(PickType.DOCS));
+
+        // 备份已选择
+        btnStartSelected.setOnClickListener(v -> {
+            selectedMode = true;
+            // 没有任何选择则提示
+            if (getSelectedUris(PickType.IMAGES).isEmpty()
+                    && getSelectedUris(PickType.VIDEOS).isEmpty()
+                    && getSelectedUris(PickType.MUSIC).isEmpty()
+                    && getSelectedUris(PickType.DOCS).isEmpty()) {
+                Toast.makeText(this, "请先在上方选择要备份的文件", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            checkPermissionAndProceedSelected();
+        });
+
+        // 一键全部备份
+        btnStartBackupAll.setOnClickListener(v -> {
+            selectedMode = false;
+            checkPermissionAndProceedAll();
+        });
+    }
+
+    // -------------------- 选择文件（SAF） --------------------
+
+    private void openPicker(PickType type) {
+        currentPickType = type;
+
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+
+        switch (type) {
+            case IMAGES:
+                intent.setType("image/*");
+                break;
+            case VIDEOS:
+                intent.setType("video/*");
+                break;
+            case MUSIC:
+                intent.setType("audio/*");
+                break;
+            case DOCS:
+            default:
+                intent.setType("*/*");
+                intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                        "application/pdf",
+                        "text/plain",
+                        "application/msword",
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        "application/vnd.ms-excel",
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        "application/vnd.ms-powerpoint",
+                        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                        "application/zip",
+                        "application/x-rar-compressed",
+                        "application/json"
+                });
+                break;
+        }
+
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+
+        startActivityForResult(intent, pickReqCode(type));
+    }
+
+    private int pickReqCode(PickType type) {
+        switch (type) {
+            case IMAGES: return REQ_PICK_IMAGES;
+            case VIDEOS: return REQ_PICK_VIDEOS;
+            case MUSIC:  return REQ_PICK_MUSIC;
+            case DOCS:
+            default:     return REQ_PICK_DOCS;
+        }
+    }
+
+    private String pickKey(PickType type) {
+        switch (type) {
+            case IMAGES: return KEY_SEL_IMAGES;
+            case VIDEOS: return KEY_SEL_VIDEOS;
+            case MUSIC:  return KEY_SEL_MUSIC;
+            case DOCS:
+            default:     return KEY_SEL_DOCS;
+        }
+    }
+
+    private void saveSelectedUris(PickType type, List<Uri> uris) {
+        Set<String> set = new HashSet<>();
+        for (Uri u : uris) {
+            if (u != null) set.add(u.toString());
+        }
+        getSharedPreferences(PREFS_SELECT, MODE_PRIVATE)
+                .edit()
+                .putStringSet(pickKey(type), set)
+                .apply();
+    }
+
+    private List<Uri> getSelectedUris(PickType type) {
+        Set<String> set = getSharedPreferences(PREFS_SELECT, MODE_PRIVATE)
+                .getStringSet(pickKey(type), new HashSet<>());
+
+        List<Uri> out = new ArrayList<>();
+        if (set == null) return out;
+
+        for (String s : set) {
+            try {
+                out.add(Uri.parse(s));
+            } catch (Exception ignore) {
+            }
+        }
+        return out;
+    }
+
+    private void updateSelectedCountUI() {
+        int cImg = getSelectedUris(PickType.IMAGES).size();
+        int cVid = getSelectedUris(PickType.VIDEOS).size();
+        int cMus = getSelectedUris(PickType.MUSIC).size();
+        int cDoc = getSelectedUris(PickType.DOCS).size();
+
+        textImages.setText(String.format("图片备份: 等待中（已选 %d）", cImg));
+        textVideos.setText(String.format("视频备份: 等待中（已选 %d）", cVid));
+        textMusic.setText(String.format("音乐备份: 等待中（已选 %d）", cMus));
+        textDocs.setText(String.format("文档备份: 等待中（已选 %d）", cDoc));
+    }
+
+    // -------------------- 权限与流程 --------------------
+
+    private void checkPermissionAndProceedSelected() {
+        // 选择文件备份：不需要“所有文件访问”，只需要（可选）联系人读取 + SSD 目录 SAF 权限。
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                pendingAfterPermission = this::checkPermissionAndProceedSelected;
+                showPermissionIntroDialog(
+                        "需要权限",
+                        "备份通讯录需要读取联系人权限，请在下一步允许",
+                        "去授权",
+                        () -> requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, REQ_CONTACTS)
+                );
                 return;
             }
         }
 
-        // 检查是否已经有保存的SSD URI
-        /*  PREFS_NAME 是一个字符串常量，比如 "MyPrefs"，表示存储的配置文件名。
-            MODE_PRIVATE 表示只有当前的应用程序可以访问这个文件*/
-        /*表示从上面的 SharedPreferences 中获取名为 SSD_URI_KEY 的键所对应的 字符串值如果找不到对应的值，返回 null。
-            SSD_URI_KEY 也是一个字符串常量，比如 "ssd_uri"。*/
-        String savedUri = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString(SSD_URI_KEY, null);
-        if (savedUri != null) {
-            try {
-                Uri ssdUri = Uri.parse(savedUri);
-                // 验证URI仍然有效
-                DocumentFile testAccess = DocumentFile.fromTreeUri(this, ssdUri);
-                if (testAccess != null && testAccess.exists() && testAccess.canWrite()) {
-                    // URI有效，直接开始备份
-                    startBackupProcess(ssdUri);
-                    return;
-                }
-            } catch (Exception e) {
-                Log.e(TAG, "Saved URI is invalid, requesting new one", e);
+        Uri ssdUri = getSavedSsdUriIfValid();
+        if (ssdUri != null) {
+            startBackupProcessSelected(ssdUri);
+            return;
+        }
+        openSSDDirectoryPicker();
+    }
+
+    private void checkPermissionAndProceedAll() {
+        // 一键全部备份：沿用你当前方案（文件路径 + FileInputStream），Android 11+ 需要“所有文件访问”。
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (!Environment.isExternalStorageManager()) {
+                showPermissionIntroDialog(
+                        "需要权限",
+                        "一键全部备份需要访问本机文件，请在下一步授予『所有文件访问』权限",
+                        "去授权",
+                        () -> {
+                            Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
+                            intent.setData(Uri.parse("package:" + getPackageName()));
+                            startActivity(intent);
+                        }
+                );
+                return;
             }
         }
 
-        // 需要选择SSD位置
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                pendingAfterPermission = this::checkPermissionAndProceedAll;
+                showPermissionIntroDialog(
+                        "需要权限",
+                        "备份通讯录需要读取联系人权限，请在下一步允许",
+                        "去授权",
+                        () -> requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, REQ_CONTACTS)
+                );
+                return;
+            }
+        }
+
+        Uri ssdUri = getSavedSsdUriIfValid();
+        if (ssdUri != null) {
+            startBackupProcessAll(ssdUri);
+            return;
+        }
         openSSDDirectoryPicker();
+    }
+
+    private Uri getSavedSsdUriIfValid() {
+        String saved = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString(SSD_URI_KEY, null);
+        if (saved == null) return null;
+
+        try {
+            Uri uri = Uri.parse(saved);
+            DocumentFile test = DocumentFile.fromTreeUri(this, uri);
+            if (test != null && test.exists() && test.canWrite()) return uri;
+        } catch (Exception e) {
+            Log.e(TAG, "Saved URI invalid", e);
+        }
+        return null;
+    }
+
+    private void showPermissionIntroDialog(String title, String message, String positiveText, Runnable onPositive) {
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMessage(message)
+                .setPositiveButton(positiveText, (d, w) -> onPositive.run())
+                .setNegativeButton("取消", (d, w) -> {
+                    Toast.makeText(this, "未授予权限，无法备份（可再次点击重试）", Toast.LENGTH_SHORT).show();
+                })
+                .create();
+        dlg.show();
     }
 
     private void openSSDDirectoryPicker() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION |
-                Intent.FLAG_GRANT_WRITE_URI_PERMISSION |
-                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+        intent.putExtra("android.content.extra.SHOW_ADVANCED", true);
+        intent.putExtra("android.content.extra.FANCY", true);
         startActivityForResult(intent, REQUEST_SSD_DIR);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_CONTACTS) {
+            boolean ok = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            if (!ok) {
+                Toast.makeText(this, "未授予联系人权限，通讯录将跳过备份", Toast.LENGTH_SHORT).show();
+            }
+            // 继续流程
+            if (pendingAfterPermission != null) {
+                Runnable r = pendingAfterPermission;
+                pendingAfterPermission = null;
+                r.run();
+            }
+        }
     }
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
 
-        if (requestCode == REQUEST_SSD_DIR && resultCode == RESULT_OK && data != null) {
+        if (resultCode != RESULT_OK || data == null) return;
+
+        // 1) 选择 SSD 目录
+        if (requestCode == REQUEST_SSD_DIR) {
             Uri ssdUri = data.getData();
             if (ssdUri == null) {
                 Toast.makeText(this, "无法访问选择的目录", Toast.LENGTH_SHORT).show();
                 return;
             }
-
             try {
-                // 保存持久化权限
-                getContentResolver().takePersistableUriPermission(ssdUri,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-
-                // 保存选择的URI
-                /* 访问 SSD 设备时曾保存它的 URI（比如通过 SAF 选择目录后），你可以将它保存到 SharedPreferences 中：*/
+                getContentResolver().takePersistableUriPermission(
+                        ssdUri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                );
                 getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
                         .edit()
                         .putString(SSD_URI_KEY, ssdUri.toString())
                         .apply();
-                startBackupProcess(ssdUri);
+
+                if (selectedMode) startBackupProcessSelected(ssdUri);
+                else startBackupProcessAll(ssdUri);
+
             } catch (SecurityException e) {
                 Toast.makeText(this, "无法获取目录权限", Toast.LENGTH_SHORT).show();
                 Log.e(TAG, "Permission error: " + e.getMessage());
             }
-        }
-    }
-    // 添加更新总进度的方法
-    private void updateTotalProgress(int taskProgress) {
-        synchronized (totalProgressLock) {
-            // 计算总进度：已完成任务 * 25(每个任务25%) + 当前任务的进度 * 0.25
-            int completedPercent = completedTasks.get() * 20;
-            int currentTaskContribution = (int)(taskProgress * 0.20);
-            int totalPercent = completedPercent + currentTaskContribution;
-
-            // 确保进度不会后退
-            if (totalPercent > totalProgressPercent.get()) {
-                totalProgressPercent.set(totalPercent);
-
-                runOnUiThread(() -> {
-                    textTotalProgress.setText(String.format("%d%%", totalPercent));
-
-                    // 根据进度变化颜色（可选）
-                    if (totalPercent < 30) {
-                        textTotalProgress.setTextColor(getResources().getColor(android.R.color.holo_blue_dark));
-                    } else if (totalPercent < 70) {
-                        textTotalProgress.setTextColor(getResources().getColor(android.R.color.holo_orange_dark));
-                    } else {
-                        textTotalProgress.setTextColor(getResources().getColor(android.R.color.holo_green_dark));
-                    }
-                });
-            }
-        }
-    }
-    private void startBackupProcess(Uri ssdUri) {
-        // 禁用备份按钮，防止重复点击
-        btnStartBackup.setEnabled(false);
-        statusText.setText("备份进行中...");
-
-        // 初始化计数器 - 只关注新文件计数
-        completedTasks.set(0);
-        newFiles.set(0);
-        // 重置总进度
-        totalProgressPercent.set(0);
-        updateTotalProgress(0);
-
-        DocumentFile ssdRoot = DocumentFile.fromTreeUri(this, ssdUri);
-        if (ssdRoot == null || !ssdRoot.exists()) {
-            Toast.makeText(this, "无法访问存储设备", Toast.LENGTH_SHORT).show();
-            btnStartBackup.setEnabled(true);
-            statusText.setText("备份失败: 无法访问存储设备");
             return;
         }
 
-        // 获取或创建"备份"文件夹
+        // 2) 选择文件（SAF）
+        if (requestCode == REQ_PICK_IMAGES || requestCode == REQ_PICK_VIDEOS
+                || requestCode == REQ_PICK_MUSIC || requestCode == REQ_PICK_DOCS) {
+
+            PickType type;
+            if (requestCode == REQ_PICK_IMAGES) type = PickType.IMAGES;
+            else if (requestCode == REQ_PICK_VIDEOS) type = PickType.VIDEOS;
+            else if (requestCode == REQ_PICK_MUSIC) type = PickType.MUSIC;
+            else type = PickType.DOCS;
+
+            List<Uri> uris = collectUrisFromResult(data);
+
+            // persist 授权（关键：否则下次进来可能失效）
+            for (Uri uri : uris) {
+                try {
+                    getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                } catch (Exception ignore) {
+                }
+            }
+
+            saveSelectedUris(type, uris);
+            updateSelectedCountUI();
+        }
+    }
+
+    private List<Uri> collectUrisFromResult(Intent data) {
+        List<Uri> uris = new ArrayList<>();
+        if (data.getClipData() != null) {
+            ClipData clip = data.getClipData();
+            for (int i = 0; i < clip.getItemCount(); i++) {
+                Uri uri = clip.getItemAt(i).getUri();
+                if (uri != null) uris.add(uri);
+            }
+        } else if (data.getData() != null) {
+            uris.add(data.getData());
+        }
+        return uris;
+    }
+
+    // -------------------- 备份流程（共用初始化） --------------------
+
+    private void resetAndLockUI() {
+        btnStartBackupAll.setEnabled(false);
+        btnStartSelected.setEnabled(false);
+        statusText.setText("备份进行中...");
+
+        completedTasks.set(0);
+        newFiles.set(0);
+
+        totalProgressPercent.set(0);
+        updateTotalProgress(0);
+
+        progressImages.setProgress(0);
+        progressVideos.setProgress(0);
+        progressMusic.setProgress(0);
+        progressDocs.setProgress(0);
+        progressContacts.setProgress(0);
+    }
+
+    private void ensureBackupDirs(Uri ssdUri) {
+        DocumentFile ssdRoot = DocumentFile.fromTreeUri(this, ssdUri);
+        if (ssdRoot == null || !ssdRoot.exists()) {
+            Toast.makeText(this, "无法访问存储设备", Toast.LENGTH_SHORT).show();
+            unlockUIWithError("备份失败: 无法访问存储设备");
+            return;
+        }
+
         DocumentFile backupDir = null;
         for (DocumentFile file : ssdRoot.listFiles()) {
             if (file.isDirectory() && DEFAULT_BACKUP_FOLDER.equals(file.getName())) {
@@ -266,225 +521,177 @@ public class MediaBackupActivity   extends Activity {
                 break;
             }
         }
-
-        if (backupDir == null) {
-            backupDir = ssdRoot.createDirectory(DEFAULT_BACKUP_FOLDER);
-        }
+        if (backupDir == null) backupDir = ssdRoot.createDirectory(DEFAULT_BACKUP_FOLDER);
 
         if (backupDir == null) {
             Toast.makeText(this, "无法创建备份目录", Toast.LENGTH_SHORT).show();
-            btnStartBackup.setEnabled(true);
-            statusText.setText("备份失败: 无法创建备份目录");
+            unlockUIWithError("备份失败: 无法创建备份目录");
             return;
         }
 
         backupRoot = backupDir;
 
-        // 创建子文件夹
-        createSubFolders();
-
-        // 启动四个备份线程
-        new Thread(this::backupImages).start();
-        new Thread(this::backupVideos).start();
-        new Thread(this::backupMusic).start();
-        new Thread(this::backupDocuments).start();
-        new Thread(this::backupContacts).start();
-    }
-
-
-    private void createSubFolders() {
-        // 创建或获取子目录
         imageDir = getOrCreateSubDir(backupRoot, "Images");
         videoDir = getOrCreateSubDir(backupRoot, "Videos");
         audioDir = getOrCreateSubDir(backupRoot, "Musics");
         docDir = getOrCreateSubDir(backupRoot, "Documents");
         contactsDir = getOrCreateSubDir(backupRoot, "Contacts");
 
-        if (imageDir == null || videoDir == null || audioDir == null || docDir == null||contactsDir == null) {
+        if (imageDir == null || videoDir == null || audioDir == null || docDir == null || contactsDir == null) {
             Toast.makeText(this, "无法创建备份子目录", Toast.LENGTH_SHORT).show();
-            btnStartBackup.setEnabled(true);
-            statusText.setText("备份失败: 无法创建子目录");
+            unlockUIWithError("备份失败: 无法创建子目录");
         }
+    }
+
+    private void unlockUIWithError(String msg) {
+        btnStartBackupAll.setEnabled(true);
+        btnStartSelected.setEnabled(true);
+        statusText.setText(msg);
     }
 
     private DocumentFile getOrCreateSubDir(DocumentFile parent, String dirName) {
         for (DocumentFile file : parent.listFiles()) {
-            if (file.isDirectory() && dirName.equals(file.getName())) {
-                return file;
-            }
+            if (file.isDirectory() && dirName.equals(file.getName())) return file;
         }
         return parent.createDirectory(dirName);
     }
 
-    // 图片备份
-    private void backupImages() {
-        String[] projection = {
-                MediaStore.Images.Media.DATA,
-                MediaStore.Images.Media.DISPLAY_NAME
-        };
-        // 过滤条件：路径以 /storage/emulated/0/DCIM/ 开头
+    // -------------------- 备份：一键全部备份（原逻辑） --------------------
+
+    private void startBackupProcessAll(Uri ssdUri) {
+        resetAndLockUI();
+        ensureBackupDirs(ssdUri);
+
+        // 启动五个备份线程（全量）
+        new Thread(this::backupImagesAll).start();
+        new Thread(this::backupVideosAll).start();
+        new Thread(this::backupMusicAll).start();
+        new Thread(this::backupDocumentsAll).start();
+        new Thread(this::backupContacts).start();
+    }
+
+    private void backupImagesAll() {
+        String[] projection = {MediaStore.Images.Media.DATA, MediaStore.Images.Media.DISPLAY_NAME};
         String selection = MediaStore.Images.Media.DATA + " LIKE ?";
         String[] selectionArgs = new String[]{"%/storage/emulated/0/DCIM/%"};
 
-        // 执行查询
-        Cursor imageCursor = getContentResolver().query(
+        Cursor cursor = getContentResolver().query(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
                 projection,
                 selection,
                 selectionArgs,
-                MediaStore.Images.Media.DATE_TAKEN + " DESC"  // 按时间倒序
+                MediaStore.Images.Media.DATE_TAKEN + " DESC"
         );
-        backupMediaFiles(
-                MediaStore.Images.Media.INTERNAL_CONTENT_URI,
-                new String[]{MediaStore.Images.Media.DATA, MediaStore.Images.Media.DISPLAY_NAME},
-                imageDir,
-                progressImages,
-                textImages,
-                "图片",
-                imageCursor
-        );
+
+        backupMediaFilesByPath(imageDir, progressImages, textImages, "图片", cursor, projection[0]);
     }
 
-    // 视频备份
-    private void backupVideos() {
-        String[] projection = {
-                MediaStore.Video.Media.DATA,
-                MediaStore.Video.Media.DISPLAY_NAME
-        };
-        // 过滤条件：路径以 /storage/emulated/0/DCIM/ 开头
+    private void backupVideosAll() {
+        String[] projection = {MediaStore.Video.Media.DATA, MediaStore.Video.Media.DISPLAY_NAME};
         String selection = MediaStore.Video.Media.DATA + " LIKE ?";
         String[] selectionArgs = new String[]{"%/storage/emulated/0/DCIM/%"};
 
-        // 执行查询
-        Cursor videoCursor = getContentResolver().query(
+        Cursor cursor = getContentResolver().query(
                 MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
                 projection,
                 selection,
                 selectionArgs,
-                MediaStore.Video.Media.DATE_TAKEN + " DESC"  // 按时间倒序
+                MediaStore.Video.Media.DATE_TAKEN + " DESC"
         );
-        backupMediaFiles(
-                MediaStore.Video.Media.INTERNAL_CONTENT_URI,
-                new String[]{MediaStore.Video.Media.DATA, MediaStore.Video.Media.DISPLAY_NAME},
-                videoDir,
-                progressVideos,
-                textVideos,
-                "视频",
-                videoCursor
-        );
+
+        backupMediaFilesByPath(videoDir, progressVideos, textVideos, "视频", cursor, projection[0]);
     }
-    // 音乐备份
-    private void backupMusic() {
-        String[] projection = {
-                MediaStore.Audio.Media.DATA,
-                MediaStore.Audio.Media.DISPLAY_NAME
-        };
-        // 执行查询
-        Cursor audioCursor = getContentResolver().query(
+
+    private void backupMusicAll() {
+        String[] projection = {MediaStore.Audio.Media.DATA, MediaStore.Audio.Media.DISPLAY_NAME};
+
+        Cursor cursor = getContentResolver().query(
                 MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                 projection,
                 null,
                 null,
-                MediaStore.Audio.Media.DATE_TAKEN + " DESC"  // 按时间倒序
+                MediaStore.Audio.Media.DATE_MODIFIED + " DESC"
         );
-        backupMediaFiles(
-                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                new String[]{MediaStore.Audio.Media.DATA, MediaStore.Audio.Media.DISPLAY_NAME},
-                audioDir,
-                progressMusic,
-                textMusic,
-                "音乐",
-                audioCursor
-        );
+
+        backupMediaFilesByPath(audioDir, progressMusic, textMusic, "音乐", cursor, projection[0]);
     }
 
-    // 通用媒体文件备份方法
-    private void backupMediaFiles(Uri mediaUri, String[] projection, DocumentFile targetDir,
-                                  ProgressBar progressBar, TextView statusText, String fileType, Cursor cursor) {
-        runOnUiThread(() -> statusText.setText(fileType + "备份: 开始"));
+    private void backupMediaFilesByPath(DocumentFile targetDir,
+                                        ProgressBar progressBar,
+                                        TextView statusTv,
+                                        String fileType,
+                                        Cursor cursor,
+                                        String pathColumnName) {
+        runOnUiThread(() -> statusTv.setText(fileType + "备份: 开始"));
 
         try {
-            // 创建一个去重集合，确保相同路径的文件只处理一次
-            Set<String> uniqueFilePaths = new HashSet<>();
             if (cursor == null) {
                 runOnUiThread(() -> {
-                    statusText.setText(fileType + "备份: 无法读取媒体");
+                    statusTv.setText(fileType + "备份: 无法读取媒体");
                     progressBar.setProgress(0);
                     checkAllTasksCompleted();
                 });
                 return;
             }
 
-            // 首先遍历cursor，收集唯一的文件路径
-            int pathColumn = cursor.getColumnIndex(projection[0]); // DATA列
+            Set<String> uniquePaths = new HashSet<>();
+            int pathCol = cursor.getColumnIndex(pathColumnName);
             while (cursor.moveToNext()) {
-                String path = cursor.getString(pathColumn);
-                if (path != null && new File(path).exists()) {
-                    uniqueFilePaths.add(path);
-                }
+                String path = cursor.getString(pathCol);
+                if (path != null && new File(path).exists()) uniquePaths.add(path);
             }
             cursor.close();
 
-            int total = uniqueFilePaths.size();
-
+            int total = uniquePaths.size();
             if (total == 0) {
                 runOnUiThread(() -> {
-                    statusText.setText(fileType + "备份: 没有找到文件");
+                    statusTv.setText(fileType + "备份: 没有找到文件");
                     progressBar.setProgress(100);
+                    updateTotalProgress(100);
                     checkAllTasksCompleted();
                 });
                 return;
             }
-            // 获取现有文件列表，用于检查重复，现在使用Map存储文件名和文件大小
-            Map<String, Long> existingFiles = new HashMap<>();
-            for (DocumentFile file : targetDir.listFiles()) {
-                if (file.isFile()) {
-                    existingFiles.put(file.getName(), file.length());
-                }
-            }
 
-            // 日志记录
-            Log.d(TAG, String.format("%s备份: 总文件数: %d, 目标目录已有文件: %d",
-                    fileType, total, existingFiles.size()));
+            // 目标目录现有文件：name -> size（用于去重 + 覆盖）
+            Map<String, Long> existing = new HashMap<>();
+            for (DocumentFile f : targetDir.listFiles()) {
+                if (f.isFile() && f.getName() != null) existing.put(f.getName(), f.length());
+            }
 
             int current = 0;
             int newCopied = 0;
 
-            // 处理每个唯一的文件路径
-            for (String path : uniqueFilePaths) {
+            for (String path : uniquePaths) {
                 File file = new File(path);
                 if (!file.exists() || !file.isFile() || file.length() == 0) continue;
 
-                String fileName = file.getName();
-                long fileSize = file.length();
+                String name = file.getName();
+                long size = file.length();
 
-                // 检查文件是否已存在（通过文件名）
-                if (existingFiles.containsKey(fileName)) {
-                    // 如果存在同名文件，检查大小是否相同
-                    if (existingFiles.get(fileName) == fileSize) {
-                        // 文件已存在且大小相同，跳过但不计数
-                        Log.d(TAG, "跳过文件(已存在): " + fileName);
+                boolean copiedThis = false;
+
+                if (existing.containsKey(name)) {
+                    if (existing.get(name) != null && existing.get(name) == size) {
+                        // same name + same size => skip
                     } else {
-                        // 文件名相同但大小不同，先删除旧文件
-                        for (DocumentFile existingFile : targetDir.listFiles()) {
-                            if (existingFile.getName().equals(fileName)) {
-                                boolean deleted = existingFile.delete();
-                                Log.d(TAG, "删除旧版本文件: " + fileName + ", 结果: " + deleted);
-
-                                // 删除成功后，创建并复制新文件
-                                if (deleted) {
-                                    copyFileToTarget(file, fileName, targetDir, newCopied);
-                                    newCopied++;
-                                }
-                                break;
-                            }
+                        // delete old then copy new
+                        DocumentFile old = targetDir.findFile(name);
+                        if (old != null) old.delete();
+                        if (copyFileToTarget(file, name, targetDir)) {
+                            copiedThis = true;
                         }
                     }
                 } else {
-                    // 文件不存在，创建并复制
-                    if (copyFileToTarget(file, fileName, targetDir, newCopied)) {
-                        newCopied++;
+                    if (copyFileToTarget(file, name, targetDir)) {
+                        copiedThis = true;
                     }
+                }
+
+                if (copiedThis) {
+                    newCopied++;
+                    // 关键：更新 map，避免同名文件在同一轮中被 createFile 自动变成 (1)
+                    existing.put(name, size);
                 }
 
                 current++;
@@ -493,71 +700,68 @@ public class MediaBackupActivity   extends Activity {
 
                 runOnUiThread(() -> {
                     progressBar.setProgress(Math.min(progress, 100));
-                    statusText.setText(String.format("%s备份: %d%% (新增: %d)",
-                            fileType, Math.min(progress, 100), finalNewCopied));
-                    // 更新总进度
+                    statusTv.setText(String.format("%s备份: %d%% (新增: %d)", fileType, Math.min(progress, 100), finalNewCopied));
                     updateTotalProgress(Math.min(progress, 100));
                 });
             }
 
-            final int finalNewCopied = newCopied;
+            int finalNewCopied = newCopied;
             newFiles.addAndGet(finalNewCopied);
-            // 在更新进度的部分添加总进度更新
 
             runOnUiThread(() -> {
-                statusText.setText(String.format("%s备份: 完成 (新增: %d)",
-                        fileType, finalNewCopied));
+                statusTv.setText(String.format("%s备份: 完成 (新增: %d)", fileType, finalNewCopied));
                 progressBar.setProgress(100);
                 updateTotalProgress(100);
                 checkAllTasksCompleted();
             });
+
         } catch (Exception e) {
             Log.e(TAG, fileType + " backup failed", e);
             runOnUiThread(() -> {
-                statusText.setText(fileType + "备份: 错误");
+                statusTv.setText(fileType + "备份: 错误");
                 progressBar.setProgress(0);
                 checkAllTasksCompleted();
             });
         }
     }
-    // 抽取文件复制逻辑到单独的方法
-    private boolean copyFileToTarget(File sourceFile, String fileName, DocumentFile targetDir, int newCopied) {
+
+    private boolean copyFileToTarget(File sourceFile, String fileName, DocumentFile targetDir) {
         try {
+            // 先尽可能删除同名文件，避免 createFile 自动 (1)
+            DocumentFile old = targetDir.findFile(fileName);
+            if (old != null) old.delete();
+
             String mimeType = getMimeType(sourceFile.getAbsolutePath());
             DocumentFile outFile = targetDir.createFile(mimeType, fileName);
+            if (outFile == null) return false;
 
-            if (outFile != null) {
-                try (InputStream in = new FileInputStream(sourceFile);
-                     OutputStream out = getContentResolver().openOutputStream(outFile.getUri())) {
-
-                    if (out != null) {
-                        byte[] buffer = new byte[4096];
-                        int len;
-                        while ((len = in.read(buffer)) != -1) {
-                            out.write(buffer, 0, len);
-                        }
-                        Log.d(TAG, "已备份: " + fileName);
-                        return true;
-                    }
+            try (InputStream in = new FileInputStream(sourceFile);
+                 OutputStream out = getContentResolver().openOutputStream(outFile.getUri(), "wt")) {
+                if (out == null) return false;
+                byte[] buffer = new byte[8192];
+                int len;
+                while ((len = in.read(buffer)) != -1) {
+                    out.write(buffer, 0, len);
                 }
             }
+            Log.d(TAG, "已备份: " + fileName);
+            return true;
         } catch (Exception e) {
             Log.e(TAG, "Failed to copy: " + sourceFile.getAbsolutePath(), e);
+            return false;
         }
-        return false;
     }
 
-    // 文档备份方法
-    private void backupDocuments() {
+    private void backupDocumentsAll() {
         runOnUiThread(() -> textDocs.setText("文档备份: 扫描中..."));
 
         try {
             String[] docExtensions = {
-                    ".pdf", ".doc", ".docx", ".xls", ".xlsx",".ppt", ".pptx",
+                    ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
                     ".csv", ".html",
-                    ".zip",".rar",
-                    ".txt",".md",".json",".js",
-                    "apk",
+                    ".zip", ".rar",
+                    ".txt", ".md", ".json", ".js",
+                    ".apk",
             };
 
             File rootDir = new File("/storage/emulated/0");
@@ -567,22 +771,18 @@ public class MediaBackupActivity   extends Activity {
                 scanDirForDocsWithDepthLimit(rootDir, docExtensions, docFiles, 0, 3);
             }
 
-            // 获取目标目录中已有的文件，使用Map存储文件名和DocumentFile对象的映射
+            // 目标目录已有文件（name -> DocumentFile）
             Map<String, DocumentFile> existingFiles = new HashMap<>();
-            for (DocumentFile file : docDir.listFiles()) {
-                if (file.isFile()) {
-                    existingFiles.put(file.getName(), file);
-                }
+            for (DocumentFile f : docDir.listFiles()) {
+                if (f.isFile() && f.getName() != null) existingFiles.put(f.getName(), f);
             }
 
-            Log.d(TAG, "文档备份: 找到文档文件: " + docFiles.size() + ", 目标目录已有文件: " + existingFiles.size());
-
             int total = docFiles.size();
-
             if (total == 0) {
                 runOnUiThread(() -> {
                     textDocs.setText("文档备份: 未找到文件");
                     progressDocs.setProgress(100);
+                    updateTotalProgress(100);
                     checkAllTasksCompleted();
                 });
                 return;
@@ -598,63 +798,44 @@ public class MediaBackupActivity   extends Activity {
                 String fileName = file.getName();
                 long fileSize = file.length();
 
-                // 检查文件是否已存在
-                DocumentFile existingFile = existingFiles.get(fileName);
+                DocumentFile existing = existingFiles.get(fileName);
+                boolean copiedThis = false;
 
-                if (existingFile != null) {
-                    // 文件名已存在，检查文件大小
-                    if (existingFile.length() == fileSize) {
-                        // 文件大小相同，假定是同一个文件，跳过
-                        Log.d(TAG, "跳过相同文档: " + fileName);
+                if (existing != null) {
+                    if (existing.length() == fileSize) {
+                        // same
                     } else {
-                        // 文件大小不同，删除旧文件并创建新文件
-                        boolean deleted = existingFile.delete();
-                        Log.d(TAG, "删除旧版本文档: " + fileName + ", 结果: " + deleted);
-
-                        if (deleted) {
-                            // 只有成功删除旧文件后才创建新文件
-                            boolean copied = createAndCopyFile(file, fileName, docDir);
-                            if (copied) {
-                                newCopied++;
-                                Log.d(TAG, "替换更新文档: " + fileName);
-                            }
-                        }
+                        existing.delete();
+                        copiedThis = copyFileToTarget(file, fileName, docDir);
                     }
                 } else {
-                    // 文件不存在，直接创建并复制
-                    boolean copied = createAndCopyFile(file, fileName, docDir);
-                    if (copied) {
-                        newCopied++;
-                        Log.d(TAG, "新增文档: " + fileName);
-                    }
+                    copiedThis = copyFileToTarget(file, fileName, docDir);
                 }
 
-                // 更新进度
+                if (copiedThis) {
+                    newCopied++;
+                    // 关键：更新 map，避免同名二次出现导致 (1)
+                    existingFiles.put(fileName, docDir.findFile(fileName));
+                }
+
                 current++;
                 final int progress = (int) (current * 100f / total);
                 final int finalNewCopied = newCopied;
 
                 runOnUiThread(() -> {
                     progressDocs.setProgress(Math.min(progress, 100));
-                    textDocs.setText(String.format("文档备份: %d%% (新增: %d)",
-                            Math.min(progress, 100), finalNewCopied));
-
-                    // 更新总进度
+                    textDocs.setText(String.format("文档备份: %d%% (新增: %d)", Math.min(progress, 100), finalNewCopied));
                     updateTotalProgress(Math.min(progress, 100));
                 });
             }
 
-            final int finalNewCopied = newCopied;
+            int finalNewCopied = newCopied;
             newFiles.addAndGet(finalNewCopied);
 
             runOnUiThread(() -> {
-                textDocs.setText(String.format("文档备份: 完成 (新增: %d)",
-                        finalNewCopied));
+                textDocs.setText(String.format("文档备份: 完成 (新增: %d)", finalNewCopied));
                 progressDocs.setProgress(100);
-
-                // 确保此任务进度为100%
                 updateTotalProgress(100);
-
                 checkAllTasksCompleted();
             });
 
@@ -667,16 +848,209 @@ public class MediaBackupActivity   extends Activity {
             });
         }
     }
-    //通讯录备份方法
+
+    // -------------------- 备份：仅已选择（SAF Uri） --------------------
+
+    private void startBackupProcessSelected(Uri ssdUri) {
+        resetAndLockUI();
+        ensureBackupDirs(ssdUri);
+
+        // 选择模式：没有选择的分类直接跳过（也计为完成）
+        new Thread(() -> backupFromSelectedUris(PickType.IMAGES, getSelectedUris(PickType.IMAGES), imageDir, progressImages, textImages, "图片")).start();
+        new Thread(() -> backupFromSelectedUris(PickType.VIDEOS, getSelectedUris(PickType.VIDEOS), videoDir, progressVideos, textVideos, "视频")).start();
+        new Thread(() -> backupFromSelectedUris(PickType.MUSIC,  getSelectedUris(PickType.MUSIC),  audioDir, progressMusic, textMusic, "音乐")).start();
+        new Thread(() -> backupFromSelectedUris(PickType.DOCS,   getSelectedUris(PickType.DOCS),   docDir, progressDocs, textDocs, "文档")).start();
+        new Thread(this::backupContacts).start();
+    }
+
+    private void backupFromSelectedUris(PickType type,
+                                        List<Uri> selected,
+                                        DocumentFile targetDir,
+                                        ProgressBar progressBar,
+                                        TextView statusTv,
+                                        String typeName) {
+
+        if (selected == null || selected.isEmpty()) {
+            runOnUiThread(() -> {
+                statusTv.setText(typeName + "备份: 跳过（未选择）");
+                progressBar.setProgress(100);
+                updateTotalProgress(100);
+                checkAllTasksCompleted();
+            });
+            return;
+        }
+
+        runOnUiThread(() -> statusTv.setText(typeName + "备份: 开始（已选 " + selected.size() + "）"));
+
+        try {
+            ContentResolver resolver = getContentResolver();
+
+            // 目标目录已有文件：name -> size
+            Map<String, Long> existing = new HashMap<>();
+            for (DocumentFile f : targetDir.listFiles()) {
+                if (f.isFile() && f.getName() != null) existing.put(f.getName(), f.length());
+            }
+
+            int total = selected.size();
+            int current = 0;
+            int newCopied = 0;
+
+            for (Uri uri : selected) {
+                if (uri == null) continue;
+
+                NameSize ns = queryNameSize(uri);
+                String name = ns.name;
+                long size = ns.size;
+
+                if (name == null || name.trim().isEmpty()) {
+                    name = "unknown_" + System.currentTimeMillis();
+                }
+
+                String mime = resolver.getType(uri);
+                if (mime == null) mime = guessMimeFromName(name);
+
+                boolean copiedThis = false;
+
+                if (existing.containsKey(name)) {
+                    Long es = existing.get(name);
+                    if (es != null && size > 0 && es == size) {
+                        // skip
+                    } else {
+                        DocumentFile old = targetDir.findFile(name);
+                        if (old != null) old.delete();
+                        copiedThis = copyUriToTarget(uri, mime, name, targetDir);
+                    }
+                } else {
+                    copiedThis = copyUriToTarget(uri, mime, name, targetDir);
+                }
+
+                if (copiedThis) {
+                    newCopied++;
+                    existing.put(name, size);
+                }
+
+                current++;
+                final int progress = (int) (current * 100f / total);
+                final int finalNewCopied = newCopied;
+
+                runOnUiThread(() -> {
+                    progressBar.setProgress(Math.min(progress, 100));
+                    statusTv.setText(String.format("%s备份: %d%% (新增: %d)", typeName, Math.min(progress, 100), finalNewCopied));
+                    updateTotalProgress(Math.min(progress, 100));
+                });
+            }
+
+            int finalNewCopied = newCopied;
+            newFiles.addAndGet(finalNewCopied);
+
+            runOnUiThread(() -> {
+                statusTv.setText(String.format("%s备份: 完成 (新增: %d)", typeName, finalNewCopied));
+                progressBar.setProgress(100);
+                updateTotalProgress(100);
+                checkAllTasksCompleted();
+            });
+
+        } catch (Exception e) {
+            Log.e(TAG, typeName + " selected backup failed", e);
+            runOnUiThread(() -> {
+                statusTv.setText(typeName + "备份: 错误");
+                progressBar.setProgress(0);
+                checkAllTasksCompleted();
+            });
+        }
+    }
+
+    private static class NameSize {
+        final String name;
+        final long size;
+        NameSize(String name, long size) {
+            this.name = name;
+            this.size = size;
+        }
+    }
+
+    private NameSize queryNameSize(Uri uri) {
+        String name = null;
+        long size = -1;
+
+        try (Cursor c = getContentResolver().query(uri, null, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int nameIdx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                int sizeIdx = c.getColumnIndex(OpenableColumns.SIZE);
+                if (nameIdx >= 0) name = c.getString(nameIdx);
+                if (sizeIdx >= 0) size = c.getLong(sizeIdx);
+            }
+        } catch (Exception ignore) {
+        }
+
+        // fallback
+        if (name == null) {
+            DocumentFile df = DocumentFile.fromSingleUri(this, uri);
+            if (df != null) {
+                name = df.getName();
+                if (size <= 0) size = df.length();
+            }
+        }
+
+        return new NameSize(name, size);
+    }
+
+    private boolean copyUriToTarget(Uri sourceUri, String mime, String fileName, DocumentFile targetDir) {
+        try {
+            // 删除同名，避免 (1)
+            DocumentFile old = targetDir.findFile(fileName);
+            if (old != null) old.delete();
+
+            DocumentFile outFile = targetDir.createFile(mime, fileName);
+            if (outFile == null) return false;
+
+            try (InputStream in = getContentResolver().openInputStream(sourceUri);
+                 OutputStream out = getContentResolver().openOutputStream(outFile.getUri(), "wt")) {
+
+                if (in == null || out == null) return false;
+                byte[] buffer = new byte[8192];
+                int len;
+                while ((len = in.read(buffer)) != -1) {
+                    out.write(buffer, 0, len);
+                }
+            }
+            return true;
+        } catch (Exception e) {
+            Log.e(TAG, "copyUriToTarget failed: " + sourceUri, e);
+            return false;
+        }
+    }
+
+    private String guessMimeFromName(String name) {
+        String ext = MimeTypeMap.getFileExtensionFromUrl(name);
+        if (ext != null) {
+            ext = ext.toLowerCase();
+            String mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
+            if (mime != null) return mime;
+        }
+        return "application/octet-stream";
+    }
+
+    // -------------------- 联系人备份（两种模式都执行） --------------------
+
     private void backupContacts() {
         runOnUiThread(() -> textContacts.setText("联系人备份: 开始"));
 
-        try {
-            // 查询联系人
-            Cursor cursor = getContentResolver().query(
-                    ContactsContract.Contacts.CONTENT_URI,
-                    null, null, null, null);
+        // 没有权限就直接跳过
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                runOnUiThread(() -> {
+                    textContacts.setText("联系人备份: 跳过（无权限）");
+                    progressContacts.setProgress(100);
+                    updateTotalProgress(100);
+                    checkAllTasksCompleted();
+                });
+                return;
+            }
+        }
 
+        try {
+            Cursor cursor = getContentResolver().query(ContactsContract.Contacts.CONTENT_URI, null, null, null, null);
             if (cursor == null) {
                 runOnUiThread(() -> {
                     textContacts.setText("联系人备份: 无法读取");
@@ -706,25 +1080,23 @@ public class MediaBackupActivity   extends Activity {
                             ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
                             null,
                             ContactsContract.CommonDataKinds.Phone.CONTACT_ID + "=?",
-                            new String[]{id}, null);
+                            new String[]{id},
+                            null
+                    );
+
                     while (pCursor != null && pCursor.moveToNext()) {
                         @SuppressLint("Range")
-                        String phone = pCursor.getString(
-                                pCursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER));
-                        if (phone != null) {
-                            phoneSet.add(phone.replaceAll("[\\s-]", ""));
-                        }
+                        String phone = pCursor.getString(pCursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER));
+                        if (phone != null) phoneSet.add(phone.replaceAll("[\\s-]", ""));
                     }
                     if (pCursor != null) pCursor.close();
 
-                    for (String phone : phoneSet) {
-                        sb.append(",").append(phone);
-                    }
+                    for (String phone : phoneSet) sb.append(",").append(phone);
                 }
                 sb.append("\n");
 
                 current++;
-                int progress = (int) (current * 100f / total);
+                int progress = total == 0 ? 100 : (int) (current * 100f / total);
                 int finalCurrent = current;
                 runOnUiThread(() -> {
                     progressContacts.setProgress(progress);
@@ -740,12 +1112,15 @@ public class MediaBackupActivity   extends Activity {
 
             DocumentFile backupFile = contactsDir.createFile("text/plain", "contacts_backup.txt");
             if (backupFile == null) {
-                runOnUiThread(() -> textContacts.setText("联系人备份: 创建文件失败"));
+                runOnUiThread(() -> {
+                    textContacts.setText("联系人备份: 创建文件失败");
+                    checkAllTasksCompleted();
+                });
                 return;
             }
 
-            try (OutputStream os = getContentResolver().openOutputStream(backupFile.getUri())) {
-                os.write(sb.toString().getBytes());
+            try (OutputStream os = getContentResolver().openOutputStream(backupFile.getUri(), "wt")) {
+                if (os != null) os.write(sb.toString().getBytes());
             }
 
             runOnUiThread(() -> {
@@ -765,63 +1140,16 @@ public class MediaBackupActivity   extends Activity {
         }
     }
 
-    // 创建并复制文件的辅助方法
-    private boolean createAndCopyFile(File sourceFile, String fileName, DocumentFile targetDir) {
-        try {
-            // 获取MIME类型
-            String mimeType = getMimeType(sourceFile.getAbsolutePath());
-            if (mimeType == null) {
-                mimeType = "application/octet-stream";
-            }
+    // -------------------- 扫描工具 & MIME --------------------
 
-            // 关键修改：指定确切的文件名，禁止系统自动添加(1)等后缀
-            DocumentFile outFile = targetDir.createFile(mimeType, fileName);
-
-            if (outFile != null) {
-                try (InputStream in = new FileInputStream(sourceFile);
-                     OutputStream out = getContentResolver().openOutputStream(outFile.getUri(), "wt")) { // "wt"模式表示覆写
-
-                    if (out != null) {
-                        byte[] buffer = new byte[4096];
-                        int len;
-                        while ((len = in.read(buffer)) != -1) {
-                            out.write(buffer, 0, len);
-                        }
-                        return true;
-                    }
-                }
-            }
-        } catch (Exception e) {
-            Log.e(TAG, "Failed to copy document: " + sourceFile.getAbsolutePath(), e);
-
-            // 如果复制过程中出错，尝试删除可能创建了一半的文件
-            try {
-                for (DocumentFile file : targetDir.listFiles()) {
-                    if (file.getName() != null && file.getName().equals(sourceFile.getName())) {
-                        file.delete();
-                        break;
-                    }
-                }
-            } catch (Exception cleanupEx) {
-                Log.e(TAG, "Failed to clean up partial file: " + sourceFile.getName(), cleanupEx);
-            }
-        }
-        return false;
-    }
-
-    // 带深度限制的文档扫描辅助方法
     private void scanDirForDocsWithDepthLimit(File dir, String[] extensions, Set<String> foundFiles, int currentDepth, int maxDepth) {
         try {
-            // 如果已达到最大深度，停止递归
-            if (currentDepth > maxDepth) {
-                return;
-            }
+            if (currentDepth > maxDepth) return;
 
-            // 排除一些系统文件夹，避免扫描过多或无用的文件
             String path = dir.getAbsolutePath();
             if (path.contains("/Android/data") ||
                     path.contains("/Android/obb") ||
-                    path.contains("/.") ||  // 隐藏文件夹
+                    path.contains("/.") ||
                     path.contains("/DCIM/Camera/.thumbnails")) {
                 return;
             }
@@ -829,22 +1157,21 @@ public class MediaBackupActivity   extends Activity {
             File[] files = dir.listFiles();
             if (files == null) return;
 
-            for (File file : files) {
+            for (File f : files) {
                 try {
-                    if (file.isDirectory()) {
-                        // 递归扫描子目录，增加深度计数
-                        scanDirForDocsWithDepthLimit(file, extensions, foundFiles, currentDepth + 1, maxDepth);
-                    } else if (currentDepth <= maxDepth) { // 确保只在允许的深度内处理文件
-                        String name = file.getName().toLowerCase();
+                    if (f.isDirectory()) {
+                        scanDirForDocsWithDepthLimit(f, extensions, foundFiles, currentDepth + 1, maxDepth);
+                    } else {
+                        String name = f.getName().toLowerCase();
                         for (String ext : extensions) {
                             if (name.endsWith(ext)) {
-                                foundFiles.add(file.getAbsolutePath());
+                                foundFiles.add(f.getAbsolutePath());
                                 break;
                             }
                         }
                     }
                 } catch (Exception e) {
-                    Log.e(TAG, "Error on file: " + file.getAbsolutePath(), e);
+                    Log.e(TAG, "Error on file: " + f.getAbsolutePath(), e);
                 }
             }
         } catch (Exception e) {
@@ -852,17 +1179,32 @@ public class MediaBackupActivity   extends Activity {
         }
     }
 
-    // 获取文件的MIME类型
     private String getMimeType(String filePath) {
         String extension = MimeTypeMap.getFileExtensionFromUrl(filePath);
         if (extension != null) {
             extension = extension.toLowerCase();
-            return MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension);
+            String mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension);
+            if (mime != null) return mime;
         }
-        return "application/octet-stream"; // 默认类型
+        return "application/octet-stream";
     }
 
-    // 检查是否所有任务都完成
+    // -------------------- 总进度与完成 --------------------
+
+    private void updateTotalProgress(int taskProgress) {
+        synchronized (totalProgressLock) {
+            // 5个任务，每个20%
+            int completedPercent = completedTasks.get() * 20;
+            int currentTaskContribution = (int) (taskProgress * 0.20);
+            int totalPercent = completedPercent + currentTaskContribution;
+
+            if (totalPercent > totalProgressPercent.get()) {
+                totalProgressPercent.set(totalPercent);
+                runOnUiThread(() -> textTotalProgress.setText(String.format("%d%%", totalPercent)));
+            }
+        }
+    }
+
     private void checkAllTasksCompleted() {
         int completed = completedTasks.incrementAndGet();
         if (completed >= 5) {
@@ -870,54 +1212,31 @@ public class MediaBackupActivity   extends Activity {
                 int totalNew = newFiles.get();
 
                 statusText.setText(String.format("备份完成: 新增 %d 个文件", totalNew));
-                btnStartBackup.setEnabled(true);
-                // 不再修改按钮文本为"再次备份"
-                btnStartBackup.setText("开始备份");
+                btnStartBackupAll.setEnabled(true);
+                btnStartSelected.setEnabled(true);
 
-                // 清理可能自动创建的空文件夹
-                cleanEmptyDefaultFolders();
-
-                // 显示完成信息
                 if (totalNew > 0) {
-                    Toast.makeText(this,
-                            String.format("备份完成: 新增 %d 个文件", totalNew),
-                            Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, String.format("备份完成: 新增 %d 个文件", totalNew), Toast.LENGTH_LONG).show();
                 } else {
-                    Toast.makeText(this,
-                            "备份完成: 没有新文件需要备份",
-                            Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, "备份完成: 没有新文件需要备份", Toast.LENGTH_LONG).show();
                 }
             });
         }
     }
-    // 添加此方法来清理空文件夹
-    private void cleanEmptyDefaultFolders() {
-        try {
-            Uri ssdUri = Uri.parse(getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString(SSD_URI_KEY, ""));
 
-            DocumentFile ssdRoot = DocumentFile.fromTreeUri(this, ssdUri);
+    // -------------------- UI 小功能 --------------------
 
-            if (ssdRoot != null && ssdRoot.exists()) {
-                String[] defaultFolders = {"Android", "Movies", "Music", "Picture", "Pictures", "Sound", "DCIM"};
-
-                for (String folderName : defaultFolders) {
-                    for (DocumentFile file : ssdRoot.listFiles()) {
-                        if (file.isDirectory() && folderName.equals(file.getName())) {
-                            // 检查是否为空文件夹
-                            if (file.listFiles().length == 0) {
-                                // 删除空文件夹
-                                file.delete();
-                                Log.d(TAG, "已删除空文件夹: " + folderName);
-                            }
-                        }
-                    }
-                }
-            }
-        } catch (Exception e) {
-            Log.e(TAG, "清理空文件夹时出错", e);
-        }
+    private void confirmExit() {
+        AlertDialog alertDialog = new AlertDialog.Builder(this)
+                .setTitle("确认退出")
+                .setMessage("确定要退出吗？")
+                .setPositiveButton("确定", (dialog, which) -> finish())
+                .setNegativeButton("取消", null)
+                .create();
+        alertDialog.setOnShowListener(d -> {
+            alertDialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(0xFF000000);
+            alertDialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(0xFF000000);
+        });
+        alertDialog.show();
     }
 }
-
-
-

@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">加密固态盘</string>
-    <string name="ssd_status_on">状态:已连接</string>
-    <string name="ssd_status_off">状态:连接断开</string>
+    <string name="ssd_status_on">已连接</string>
+    <string name="ssd_status_off">未连接</string>
     <!-- Strings used for fragments for navigation -->
     <string name="first_fragment_label">First Fragment</string>
     <string name="second_fragment_label">Second Fragment</string>

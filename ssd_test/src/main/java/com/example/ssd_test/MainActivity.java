@@ -3,58 +3,42 @@ package com.example.ssd_test;
 import static android.app.PendingIntent.FLAG_UPDATE_CURRENT;
 
 import android.annotation.SuppressLint;
-import android.app.AlertDialog;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.content.pm.PackageManager;
-import android.database.Cursor;
 import android.hardware.usb.UsbConstants;
 import android.hardware.usb.UsbDevice;
 import android.hardware.usb.UsbDeviceConnection;
 import android.hardware.usb.UsbEndpoint;
 import android.hardware.usb.UsbInterface;
 import android.hardware.usb.UsbManager;
-import android.hardware.usb.UsbRequest;
 import android.net.Uri;
 import android.os.AsyncTask;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Environment;
 import android.os.Handler;
-import android.os.IBinder;
 import android.os.Looper;
 
 import android.provider.MediaStore;
-import android.provider.Settings;
 import android.util.Log;
-import android.view.Gravity;
-import android.view.LayoutInflater;
-import android.view.MenuItem;
 import android.view.View;
-import android.view.ViewGroup;
 
 import android.webkit.MimeTypeMap;
-import android.widget.Button;
 
-import android.widget.PopupWindow;
-
-import android.widget.ProgressBar;
 import android.widget.Toast;
 
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.app.ActivityCompat;
-import androidx.core.content.ContextCompat;
 import androidx.documentfile.provider.DocumentFile;
 import androidx.fragment.app.Fragment;
+
+import com.example.fragment.SSDFragment;
+import com.example.fragment.SettingFragment;
 import com.example.fragment.HomeFragment;
-import com.example.fragment.PhoneFragment;
-import com.example.fragment.SsdFragment;
 import com.google.android.material.bottomnavigation.BottomNavigationView;
 
 
@@ -62,7 +46,6 @@ import java.io.IOException;
 
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
@@ -75,7 +58,7 @@ public class MainActivity extends AppCompatActivity {
 
 
     private UsbManager usbManager;//用于访问USB设备并请求权限
-    public UsbDevice usbDevice; //表示已检测到的USB设备（如SSD固态盘）
+    public  UsbDevice usbDevice; //表示已检测到的USB设备（如SSD固态盘）
     private UsbDeviceConnection connection;//建立与USB设备的通信连接
     private UsbInterface usbInterface;//表示USB设备上的接口，用于数据传输
 
@@ -89,53 +72,51 @@ public class MainActivity extends AppCompatActivity {
     private Boolean Connectstatus =false;
     private BottomNavigationView bottomNavigationView;
 
-    private SsdFragment SsdFragment;
-    private HomeFragment HomeFragment;
-    private PhoneFragment PhoneFragment;
+    private HomeFragment homeFragment;
+    private SSDFragment ssdFragment;
+    private SettingFragment settingFragment;
     private Fragment activeFragment; // 当前显示的Fragment
     // 存储已创建的 Fragment 实例
     private static final String ACTION_USB_PERMISSION = "com.example.ssd_test.USB_PERMISSION";
 
-    /*一键备份*/
     @SuppressLint("MissingInflatedId")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
-        /*申请权限*/
-
         // 初始化所有Fragment
         if (savedInstanceState == null) {
             // 只在第一次创建时初始化Fragment
-            HomeFragment = new HomeFragment();
-            SsdFragment = new SsdFragment();
-            PhoneFragment = new PhoneFragment();
+            ssdFragment = new SSDFragment();
+            homeFragment = new HomeFragment();
+            settingFragment = new SettingFragment();
             // SsdFragment
             getSupportFragmentManager().beginTransaction()
-                    .add(R.id.fragment_container, HomeFragment, "HOME")
-                    .hide(HomeFragment)
-                    .add(R.id.fragment_container, SsdFragment, "SSD")
-                    .hide(SsdFragment)
-                    .add(R.id.fragment_container, PhoneFragment, "PHONE")
-                    .hide(PhoneFragment)
-                    .show(SsdFragment)
+                    .add(R.id.fragment_container, ssdFragment, "硬盘")
+                    .hide(ssdFragment)
+                    .add(R.id.fragment_container, homeFragment, "主界面")
+                    .hide(homeFragment)
+                    .add(R.id.fragment_container, settingFragment, "设置")
+                    .hide(settingFragment)
+                    .show(homeFragment)
                     .commit();
-            activeFragment = SsdFragment;
+            activeFragment = homeFragment;
         }
         bottomNavigationView = findViewById(R.id.bottomNavigationView);
         // 底部导航设置
-        bottomNavigationView.setSelectedItemId(R.id.nav_ssd); // 设置默认选中SSD界面
+        // 设置默认选中SSD界面
+        bottomNavigationView.setSelectedItemId(R.id.nav_home);
         bottomNavigationView.setOnItemSelectedListener(item -> {
             // 根据点击的菜单项ID切换相应的Fragment
             int itemId = item.getItemId();
             if (itemId == R.id.nav_home) {
-                switchFragment(HomeFragment);
+                switchFragment(homeFragment);
                 return true;
             } else if (itemId == R.id.nav_ssd) {
-                switchFragment(SsdFragment);
+                switchFragment(ssdFragment);
                 return true;
-            } else if (itemId == R.id.nav_phone) {
-                switchFragment(PhoneFragment);
+            } else if (itemId == R.id.nav_setting) {
+                switchFragment(settingFragment);
                 return true;
             }
             return false;
@@ -149,6 +130,7 @@ public class MainActivity extends AppCompatActivity {
         /*注册插拔设备监听器(插入，拔出，获取权限)*/
         registerUsbReceiver();
         Log.d("TAG-ONCREATE", "onCreate: 监听器初始化成功");
+
         /*检测到插入设备,初始化Device对象*/
         if(detectDevice()){
             Log.d("TAG-ONCREATE", "onCreate: 检测到输入设备");
@@ -158,11 +140,20 @@ public class MainActivity extends AppCompatActivity {
                 Log.d("TAG-ONCREATE", "获取权限成功");
             }else{
                 new Handler(Looper.getMainLooper()).postDelayed(() -> {
-                   connectToDevice(usbDevice);
+                    connectToDevice(usbDevice);
                     Log.d("TAG-ONCREATE", "获取权限成功，连接固态盘");
                 }, 500);//延迟展示连接动画
             }
+
+            /*获取外接ssd设备对象后，后的测试代码*/
+            try {
+                //打印usb设备的接口信息
+                logUsbInterfaces(usbDevice);
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
         }
+        Log.d("TAG-ONCREATE", "onCreate: 未检测到输入设备");
     }
 
     // 切换Fragment的方法
@@ -176,30 +167,13 @@ public class MainActivity extends AppCompatActivity {
             activeFragment = fragment;
         }
     }
-    /**
-     * 检查当前设备是否为小米设备
-     */
-    private boolean isXiaomiDevice() {
-        String manufacturer = android.os.Build.MANUFACTURER;
-        return "xiaomi".equalsIgnoreCase(manufacturer);
-    }
-    private void initForMIUI() {
-        try {
-
-
-
-
-        } catch (Exception e) {
-            Log.e("App", "MIUI initialization failed", e);
-        }
-    }
     @Override
     protected void onDestroy() {
         super.onDestroy();
         unregisterUsbReceiver();
 
     }
-        /*检测安卓手机是否外接本SSD设备*/
+    /*检测安卓手机是否外接本SSD设备*/
     private Boolean detectDevice() {
         //查找设备数量
         HashMap<String, UsbDevice> deviceList = usbManager.getDeviceList();
@@ -210,7 +184,7 @@ public class MainActivity extends AppCompatActivity {
         } else {
             // 4.遍历查找usb设备
             for (UsbDevice devices : deviceList.values()) {
-                // 检查是否为SSD设备（需要根据实际SSD特征调整）
+                // 检查是否为本app对应的SSD设备（需要根据实际SSD特征调整）
                 if (isSSDDevice(devices)) {
                     ToastUtils.show(this,"检测到SSD固态盘连接");
                     Log.d("ON CREATE", "detectDevice() 检测到SSD固态盘连接");
@@ -254,26 +228,18 @@ public class MainActivity extends AppCompatActivity {
         );
 
         Log.d("ON CREATE", "isSSDDevice()"+logInfo);
-
-        // 示例判断：根据你自己的 SSD 设备 Vendor 和 Product ID 判断
+        // 根据你自己的 SSD 设备 Vendor 和 Product ID 判断
         return vendorId == 0x152d & productId == 0x0583;
     }
 
-
-
-
     /*为已检测到的SSD设备请求访问权限（弹出授权对话框）*/
     public void requestSsdPermission(UsbDevice device) {
-        SsdFragment.updateProgress(0);
+        homeFragment.updateProgress(0);
         if (usbDevice == null) {
             ToastUtils.show(this, "未检测到SSD设备");
             return;
         }
-        SsdFragment.updateProgress(20);
-
-        // 检查是否为小米设备
-        boolean isXiaomiDevice = isXiaomiDevice();
-
+        homeFragment.updateProgress(20);
 
         // 创建用于权限请求的Intent
         Intent intent = new Intent(ACTION_USB_PERMISSION);
@@ -283,21 +249,9 @@ public class MainActivity extends AppCompatActivity {
                 intent,
                 PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT
         );
-
-        if (isXiaomiDevice) {
-            // 小米设备上需要确保权限请求不会被系统拦截
-            try {
-                // 针对MIUI的特殊处理
-                miuiPreRequestPermission();
-            } catch (Exception e) {
-                Log.e("SSD", "MIUI permission pre-request failed", e);
-            }
-        }
-
-        SsdFragment.updateProgress(40);
+        homeFragment.updateProgress(40);
         // 3. 正确发起权限请求
         if (device != null && isSSDDevice(device)) {
-            if (isXiaomiDevice) {
                 // 在小米设备上，先尝试检查是否已授权
                 if (usbManager.hasPermission(device)) {
                     handleSsdPermissionGranted(device);
@@ -310,75 +264,20 @@ public class MainActivity extends AppCompatActivity {
             } else {
                 /*异步向用户获取权限*/
                 usbManager.requestPermission(device, pendingIntent);
-            /*usbManager.requestPermission(device, pendingIntent) 是一个 异步操作，
+            /*usbManager.requestPermission(device, pendingIntent) 是一个异步操作，
             它会弹出系统对话框请求用户授权（如果之前没有授权过），
             或者自动授权（如果用户设置了“总是允许”）。*/
             }
-        }
-        SsdFragment.updateProgress(50);
+        homeFragment.updateProgress(50);
         ToastUtils.show(this, "检测到SSD设备");
 
-    }
-    /**
-     * 针对MIUI系统的预处理
-     */
-    private void miuiPreRequestPermission() {
-        try {
-            // 尝试获取MIUI版本
-            Class<?> systemProperties = Class.forName("android.os.SystemProperties");
-            Method getMethod = systemProperties.getDeclaredMethod("get", String.class);
-            String miuiVersion = (String) getMethod.invoke(null, "ro.miui.ui.version.name");
-
-            if (miuiVersion != null && !miuiVersion.isEmpty()) {
-                Log.d("SSD", "MIUI Version: " + miuiVersion);
-
-                // 根据MIUI版本执行不同的处理
-                // 为了确保USB设备权限请求能在MIUI上正常工作，
-                // 在某些情况下可能需要引导用户手动设置
-
-                // 检查是否有自启动权限和后台运行权限
-                boolean needsSpecialPermission = Integer.parseInt(miuiVersion.replaceAll("[^0-9]", "")) >= 12;
-
-                if (needsSpecialPermission) {
-                    // 对于MIUI 12及以上版本，可能需要特殊处理
-                    // 这里可以添加一个提示对话框，引导用户手动设置权限
-                    promptUserForMiuiSettings();
-                }
-            }
-        } catch (Exception e) {
-            Log.e("SSD", "Error checking MIUI version", e);
-        }
-    }
-    /**
-     * 提示用户进行MIUI特殊设置
-     */
-    private void promptUserForMiuiSettings() {
-        // 可以创建一个对话框，指导用户进行必要的设置
-        // 例如打开"设置 > 应用管理 > 您的应用 > 权限"
-        // 并启用USB调试相关权限
-
-        new AlertDialog.Builder(this)
-                .setTitle("权限设置")
-                .setMessage("在小米设备上，可能需要额外设置才能访问USB设备。请前往设置>应用管理>找到本应用>权限，并确保所有权限都已开启。")
-                .setPositiveButton("去设置", (dialog, which) -> {
-                    try {
-                        Intent intent = new Intent();
-                        intent.setAction(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-                        intent.setData(android.net.Uri.parse("package:" + getPackageName()));
-                        startActivity(intent);
-                    } catch (Exception e) {
-                        Log.e("SSD", "Cannot open app settings", e);
-                    }
-                })
-                .setNegativeButton("稍后", null)
-                .show();
     }
     /**
      * 处理SSD权限已授予的情况
      */
     private void handleSsdPermissionGranted(UsbDevice device) {
         // 权限已获取，可以继续进行SSD操作
-        SsdFragment.updateProgress(60);
+        homeFragment.updateProgress(60);
         ToastUtils.show(this, "USB权限已获取，开始与SSD设备通信");
         // 这里可以添加与SSD通信的逻辑
     }
@@ -411,7 +310,6 @@ public class MainActivity extends AppCompatActivity {
                 Log.d("USB-Listener", "检测到SSD设备拔出");
                 /*之前连接的Device设备的引用，由系统在Intent中传递*/
                 UsbDevice device = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE);
-
                 if (device != null) {
                     usbDevice = device;
                     Log.d("USB-Listener", "SSD 已拔出: " + device.getDeviceName());
@@ -456,11 +354,11 @@ public class MainActivity extends AppCompatActivity {
         }
         // 更新 UI（例如：进度条、按钮、文本）
         Connectstatus = false;
-        SsdFragment.updateProgress(0);
+        homeFragment.updateProgress(0);
         runOnUiThread(() -> {
             ToastUtils.show(this, "🔌 SSD 资源已释放");
             // 例如禁用某些按钮
-            SsdFragment.setButtonsEnabled(false);
+            homeFragment.setButtonsEnabled(false);
         });
 
         Log.d("USB", "✅ SSD资源释放完成");
@@ -493,15 +391,13 @@ public class MainActivity extends AppCompatActivity {
         } else {
             ToastUtils.show(this, "请先连接usb设备");
         }
-
     }
-
-    public void reloadPhotoButtonClick(View view) {
+    public void RestoreButtonClick(View view) {
         if (Connectstatus) {
-            reloadPhoto();
+            Intent intent = new Intent(this, MediaRestoreActivity.class);
+            startActivity(intent);
         } else {
             ToastUtils.show(this, "请先连接usb设备");
-           // Toast.makeText(this, "请先连接usb设备", Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -524,55 +420,9 @@ public class MainActivity extends AppCompatActivity {
 
     }
 
-    private void showSSDInfoDialog() {
-        // 加载弹窗的布局文件（假设对话框布局为 dialog_ssd_info.xml）
-        View dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_ssd_info, null);
-        PopupWindow popupWindow = new PopupWindow(dialogView,                        // 内容视图
-                ViewGroup.LayoutParams.MATCH_PARENT, // 宽度
-                ViewGroup.LayoutParams.MATCH_PARENT, // 高度
-                true);
-        // 允许焦点（如弹窗内有输入框时需要）
-        popupWindow.setAnimationStyle(android.R.style.Animation_Translucent);
-
-        popupWindow.setOutsideTouchable(true); // 允许点击外部关闭
-        View rootView = getWindow().getDecorView();
-        popupWindow.showAtLocation(rootView, Gravity.CENTER, 0, 0);
-
-//        byte [] smartinfo = SendataSmart();
-//        byte overallHealthStatus = smartinfo[2];
-//        boolean isHealthy = (overallHealthStatus == 0x00);
-//        Log.d("SMART", "健康状态: " + (isHealthy ? "正常" : "警告"));
-//        for (int i = 0; i < 30; i++) {
-//            int offset = 362 + i * 12; // 每条属性起始位置
-//            byte attributeId = smartinfo[offset];
-//            if (attributeId == 0x09) { // 匹配通电次数属性ID
-//                // 提取rawValue（小端模式，字节0为最低有效位）
-//                long powerOnHours = ((smartinfo[offset + 7] & 0xFFL) << 0) |
-//                        ((smartinfo[offset + 6] & 0xFFL) << 8) |
-//                        ((smartinfo[offset + 5] & 0xFFL) << 16) |
-//                        ((smartinfo[offset + 4] & 0xFFL) << 24);
-//                Log.d("SMART", "通电次数: " + powerOnHours + " 小时");
-//                break;
-//            }
-//        }
-//        for (int i = 0; i < 30; i++) {
-//            int offset = 362 + i * 12;
-//            byte attributeId = smartinfo[offset];
-//            if (attributeId == (byte)0xC2 || attributeId == (byte)0xAE) { // 温度属性ID
-//                int temperature = (smartinfo[offset + 7] & 0xFF); // 直接读第一个字节（摄氏度）
-//                Log.d("SMART", "温度: " + temperature + " °C");
-//                break;
-//            }
-//        }
-        Log.d("HOME", "MESSAGE SSD");
-        // 设置关闭按钮（布局中需有 btn_close）
-        Button btnClose = dialogView.findViewById(R.id.btn_close);
-        btnClose.setOnClickListener(v -> popupWindow.dismiss());
-    }
-
-    /*连接到SSD设备，没有获取权限*/
+    /*连接到SSD设备*/
     private Boolean connectToDevice(UsbDevice device) {
-        SsdFragment.updateProgress(60);
+        homeFragment.updateProgress(60);
         usbInterface = device.getInterface(0);
         //USB端点获取
         int endpointCount = usbInterface.getEndpointCount();
@@ -588,31 +438,54 @@ public class MainActivity extends AppCompatActivity {
                 Log.d("USB-CONNECT", "获取到输出端点(out)" + outEndpoint);
             }
         }
-        SsdFragment.updateProgress(80);
-        /*1.建立连接 声明占用接口*/
+        homeFragment.updateProgress(80);
         connection = usbManager.openDevice(device);
-       if(connection!=null) {
-          // boolean claimed = connection.claimInterface(usbInterface, true);
-
-           if (connection != null ) {
-               Connectstatus = true;
-               Log.d("USB-CONNECT", "连接建立成功");
-               SsdFragment.updateProgress(100);
-               SsdFragment.setButtonsEnabled(true);
-               ToastUtils.show(this, "连接到SSD硬盘成功");
-               return true;
-           } else {
-               Connectstatus = false;
-               Log.d("USB-CONNECT", "连接建立失败");
-               connection.close();
-               connection = null;
-               SsdFragment.updateProgress(80);
-               ToastUtils.show(this, "无法连接到USB设备");
-               return false;
-           }
+        if (connection == null) {
+            ToastUtils.show(this, "openDevice失败（可能无权限或设备不可用）");
+            connection.close();
+            connection = null;
+            homeFragment.updateProgress(80);
+            return false;
+        }
+        Connectstatus = true;
+        homeFragment.updateProgress(100);
+        homeFragment.setButtonsEnabled(true);
+        ToastUtils.show(this, "协议模式连接成功（可进行底层通信）");
+        Log.d("TAG-CONNECT-Test", "hasPermission=" + usbManager.hasPermission(usbDevice));
+        return true;
 
     }
-       return false;
+
+    /**
+     * 打印连接手机的SSD设备的接口信息
+     * @param device
+     */
+    private void logUsbInterfaces(UsbDevice device) {
+        if (device == null) return;
+        Log.d("USB-IF", "InterfaceCount=" + device.getInterfaceCount());
+        for (int i = 0; i < device.getInterfaceCount(); i++) {
+            UsbInterface intf = device.getInterface(i);
+            Log.d("USB-IF", String.format(
+                    "IF[%d]: class=%d subclass=%d protocol=%d epCount=%d",
+                    i,
+                    intf.getInterfaceClass(),
+                    intf.getInterfaceSubclass(),
+                    intf.getInterfaceProtocol(),
+                    intf.getEndpointCount()
+            ));
+
+            for (int j = 0; j < intf.getEndpointCount(); j++) {
+                UsbEndpoint ep = intf.getEndpoint(j);
+                Log.d("USB-IF", String.format(
+                        "  EP[%d]: type=%d dir=%s addr=%d maxPacket=%d",
+                        j,
+                        ep.getType(),
+                        (ep.getDirection() == UsbConstants.USB_DIR_IN ? "IN" : "OUT"),
+                        ep.getAddress(),
+                        ep.getMaxPacketSize()
+                ));
+            }
+        }
     }
 
     // 处理返回结果
@@ -643,13 +516,11 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private class BackupTask extends AsyncTask<List<Uri>, Integer, Boolean> {
-
-
         // 定义更小的缓冲区和批处理常量
         private static final int BUFFER_SIZE = 8192; // 8KB缓冲区，减少内存占用
         @Override
         protected void onPreExecute() {
-            SsdFragment.updateProgress(0);
+            homeFragment.updateProgress(0);
 
         }
         @Override
@@ -721,11 +592,11 @@ public class MainActivity extends AppCompatActivity {
         }
         @Override
         protected void onProgressUpdate(Integer... progress) {
-            SsdFragment.updateProgress(progress[0]);
+            homeFragment.updateProgress(progress[0]);
         }
         @Override
         protected void onPostExecute(Boolean success) {
-            SsdFragment.updateProgress(100);
+            homeFragment.updateProgress(100);
             Toast.makeText(MainActivity.this, success ? "备份完成" : "备份失败", Toast.LENGTH_SHORT).show();
         }
         // 获取文件扩展名
@@ -763,13 +634,10 @@ public class MainActivity extends AppCompatActivity {
             //
             // 3. 释放接口 - 必须先释放接口才能正确关闭连接
             if (usbInterface != null) {
-
                 try {
                     // 释放USB接口
                     boolean releaseSuccess = connection.releaseInterface(usbInterface);
-
                     if (releaseSuccess) {
-
                         Log.d("USB-DISCONNECT", "USB接口释放成功");
                     } else {
                         Log.e("USB-DISCONNECT", "USB接口释放失败");
@@ -801,8 +669,8 @@ public class MainActivity extends AppCompatActivity {
             System.gc();
 
             // 6. 更新UI状态
-            SsdFragment.updateProgress(0);
-            SsdFragment.setButtonsEnabled(false);
+            homeFragment.updateProgress(0);
+            homeFragment.setButtonsEnabled(false);
 
             // 7. 通知用户
             if (disconnectSuccess) {
@@ -821,8 +689,6 @@ public class MainActivity extends AppCompatActivity {
             return false;
         }
     }
-
-
     // 按钮点击事件：连接SSD
     public void onConnectButtonClick(View view) {
         if(detectDevice()){
@@ -831,18 +697,16 @@ public class MainActivity extends AppCompatActivity {
                 ToastUtils.show(this, "🔌获取权限成功，正在连接...");
             });
             ToastUtils.show(this, "获取权限成功，正在连接...");
+            connectToDevice(usbDevice);
         }else {
             ToastUtils.show(this, "未检测到SSD设备");
 
         }
-
     }
-
     // 按钮点击事件：断开连接
     public void onDisconnectButtonClick(View view) {
        disconnectFromDevice();
-
-
+        Log.d("TAG-CONNECT-Test", "hasPermission=" + usbManager.hasPermission(usbDevice));
     }
     public long getSsdDeviceStorage(){
         HashMap<String, UsbDevice> deviceList = usbManager.getDeviceList();
@@ -873,96 +737,7 @@ public class MainActivity extends AppCompatActivity {
             return 0;
         }
     }
-    public byte[] SendataSmart() {
 
-        if (connection != null && inEndpoint != null && outEndpoint != null) {
-
-
-            if (connection == null) {
-                Log.e("USB", "Failed to open device connection");
-
-            }
-            if (connection.claimInterface(usbInterface, true)) {
-                Log.d("USB", "成功声明接口");
-
-            } else {
-                Log.d("USB", "声明接口失败");
-            }
-            Log.d("USB", "端点详情" + outEndpoint);
-            //在发送 CBW 前尝试清空端点
-
-            // 发送命令到 OUT 端点
-            byte[] cbw  = buildIdentifySmartCBW(); // 构造好的命令块
-            // 打印发送的CBW（HEX格式校验）
-            StringBuilder hexCBW = new StringBuilder();
-            for (byte b : cbw) {
-                hexCBW.append(String.format("%02X ", b));
-            }
-            Log.d("CBW", hexCBW.toString());
-            int sent = connection.bulkTransfer(outEndpoint, cbw , cbw.length, 5000);
-            if (sent != cbw.length) {
-                Log.e("USB", "CBW发送失败");
-                return null;
-            }
-            // 从 IN 端点接收数据
-            byte[] smartData  = new byte[512]; // SMART返回的数据通常为512字节
-            int received = connection.bulkTransfer(inEndpoint, smartData , smartData .length, 5000);
-            if (received != 512) {
-                Log.e("USB", "数据接收不完整: " + received);
-
-            }
-            // 4. 读取CSW（Command Status Wrapper）
-            byte[] csw = new byte[13];
-            int cswReceived = connection.bulkTransfer(inEndpoint, csw, csw.length, 5000);
-            if (cswReceived != 13) {
-                Log.e("USB", "CSW接收失败");
-
-            }
-            boolean success = (csw[12] == 0x00);
-            if (!success) {
-                Log.e("USB", "命令执行失败，状态码: " + csw[12]);
-
-            }
-            // 6. 解析SMART数据
-            Utils.parseSmartData(smartData);
-        }
-        return null;
-    }
-    public byte[] buildATASmartCBW() {
-        ByteBuffer buffer = ByteBuffer.allocate(31); // CBW 总长度 31 字节
-        buffer.order(ByteOrder.LITTLE_ENDIAN); // 小端格式
-        // 1. dCBWSignature: 固定值 "USBC" -> 0x43425355（小端存储为 55 53 42 43）
-        buffer.putInt(0x43425355);
-        // 2. dCBWTag: 事务标识（任意唯一值，例如0x01020304）
-        buffer.putInt(0x07);
-        // 3. dCBWDataLength: 期望接收的数据长度（512字节，转为小端格式）
-        buffer.putInt(512);
-        // 4. bmCBWFlags: 0x80（主机接收数据）
-        buffer.put((byte) 0x80);
-        // 5. bCBWLUN: 默认为0
-        buffer.put((byte) 0x00);
-        // 6. bCBWCBLength: SCSI命令块长度（12字节）
-        buffer.put((byte) 0x0C);
-        // 7. SCSI命令块 CBWCB（填写 ATA PASS-THROUGH 12 的16字节）
-        // --- SCSI ATA PASS-THROUGH 12 命令构造 ---
-        byte[] scsiCmd = new byte[16]; // SCSI命令块固定16字节 (12实际内容 + 4 padding)
-        scsiCmd[0] = (byte) 0xA1;      // Operation Code: ATA PASSTHROUGH 12
-        scsiCmd[1] = (byte) 0x0E;             // Protocol: PIO Data-In (0x04)
-        scsiCmd[2] = (byte) 0x00;             // Flags: Check Condition (0x0E)
-        scsiCmd[3] = (byte) 0xD0;      // ATA Features Reg: SMART功能 (0xD0)
-        scsiCmd[4] = (byte) 0x01;             // Sector Count: 1 sector (512 bytes)
-        scsiCmd[5] = (byte) 0x4F;             // LBA_Low: SMART参数1
-        scsiCmd[6] = (byte) 0xC2;      // LBA_Mid: SMART参数2
-        scsiCmd[7] = (byte) 0xB0;      // LBA_High: SMART参数3
-        scsiCmd[8] = (byte) 0xE0;      // Device Reg: LBA mode
-        scsiCmd[9] = (byte) 0xD0;      // ATA Command: SMART READ DATA (0xD0)
-        // 其他字段填0
-        for (int i = 10; i < 16; i++) {
-            scsiCmd[i] = 0x00;
-        }
-        buffer.put(scsiCmd);
-        return buffer.array();
-    }
     public byte[] buildIdentifySmartCBW() {
         ByteBuffer buffer = ByteBuffer.allocate(31); // CBW固定31字节
         buffer.order(ByteOrder.LITTLE_ENDIAN);
@@ -1133,7 +908,7 @@ public class MainActivity extends AppCompatActivity {
         return dataBuf.array();
     }
     public void SendIdentifyCode(){
-        SsdFragment.updateProgress(0);
+        homeFragment.updateProgress(0);
         if (connection != null && inEndpoint != null && outEndpoint != null) {
 
             // 发送数据
@@ -1152,7 +927,7 @@ public class MainActivity extends AppCompatActivity {
                 Log.d("USB","声明接口失败");
             }
             Log.d("USB","端点详情"+outEndpoint);
-            SsdFragment.updateProgress(30);
+            homeFragment.updateProgress(30);
             byte[] cbw = buildCustomCBW(1,1);
             int sent = connection.bulkTransfer(outEndpoint, cbw, cbw.length, 5000);
 
@@ -1163,7 +938,7 @@ public class MainActivity extends AppCompatActivity {
             }
 
             // 发送数据阶段（若数据长度 > 0）
-            SsdFragment.updateProgress(50);
+            homeFragment.updateProgress(50);
             byte[] data = buildDataBuffer_Step1_0x06();
             sent = connection.bulkTransfer(outEndpoint, data, data.length, 5000);
 
@@ -1186,7 +961,7 @@ public class MainActivity extends AppCompatActivity {
                 Log.d("USB", "step1 命令执行成功");
             }
             //todo step-2
-            SsdFragment.updateProgress(70);
+            homeFragment.updateProgress(70);
             byte[] cbw2 = buildCustomCBW(2,2);
             int sent2 = connection.bulkTransfer(outEndpoint, cbw2, cbw2.length, 5000);
 
@@ -1206,7 +981,7 @@ public class MainActivity extends AppCompatActivity {
                 Log.d("USB", "CBW DATA step2 接受成功");
                 Log.d("USB", Utils.bytesToHex(data2));
             }
-            SsdFragment.updateProgress(80);
+            homeFragment.updateProgress(80);
             byte[] csw2 = new byte[13];
             int cswReceived2 = connection.bulkTransfer(inEndpoint, csw2, csw2.length, 5000);
 
@@ -1219,7 +994,7 @@ public class MainActivity extends AppCompatActivity {
             }
 
             //todo step-3
-            SsdFragment.updateProgress(90);
+            homeFragment.updateProgress(90);
             byte[] cbw3 = buildCustomCBW(2,3);
             int sent3 = connection.bulkTransfer(outEndpoint, cbw3, cbw3.length, 5000);
 
